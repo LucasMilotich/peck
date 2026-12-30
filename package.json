@@ -1,15 +1,26 @@
 {
   "name": "local-review",
   "version": "0.1.0",
+  "private": true,
   "description": "Code review local de cambios de git, con comentarios que tu LLM puede leer y responder",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "review": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "vite build && esbuild src/bin.ts --bundle --platform=node --target=node22 --format=esm --packages=external --banner:js='#!/usr/bin/env node' --outfile=dist/cli.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "shiki": "^4.8.3"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
@@ -23,11 +34,5 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
-  },
-  "dependencies": {
-    "shiki": "^4.8.3"
-  },
-  "bin": {
-    "review": "dist/cli.js"
   }
 }

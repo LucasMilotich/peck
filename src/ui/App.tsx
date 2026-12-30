@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Prefs } from "../core/config";
 import type { ProjectSummary, ReviewState } from "../server/api";
 import { ApiError, call, messageOf, readLaunchParams, rememberWorktree, usePolling } from "./api";
 import { DiffList, type DiffListHandle } from "./DiffList";
+import { DraftStore, ReviewContext } from "./drafts";
 import { FileList } from "./FileList";
+import { Overview } from "./Overview";
 import { branchName, Sidebar } from "./Sidebar";
 
 const launchedWith = readLaunchParams();
@@ -77,18 +80,22 @@ interface ScreenProps {
   onChanged(): void;
 }
 
-function ReviewScreen({ wt, view, onView }: ScreenProps) {
+function ReviewScreen({ wt, view, onView, onChanged }: ScreenProps) {
   const [state, setState] = useState<ReviewState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const list = useRef<DiffListHandle>(null);
   const version = useRef<string | null>(null);
+  const [tab, setTab] = useState<"files" | "overview">("files");
+  /** Created with the first load. From then on, this tab owns its drafts. */
+  const [drafts, setDrafts] = useState<DraftStore | null>(null);
 
   const reload = useCallback(async () => {
     try {
       const next = await call<ReviewState>("GET", `/wt/${wt}`);
       version.current = next.version;
       setState(next);
+      setDrafts((current) => current ?? new DraftStore(wt, next.drafts));
       setError(null);
     } catch (e) {
       setError(messageOf(e));
@@ -106,19 +113,43 @@ function ReviewScreen({ wt, view, onView }: ScreenProps) {
     }
   }, 1_500);
 
-  if (!state) return <main className="blank">{error ? <p role="alert">{error}</p> : <p>Cargando…</p>}</main>;
+  useEffect(() => {
+    if (!drafts) return;
+    window.addEventListener("pagehide", drafts.flush);
+    return () => {
+      window.removeEventListener("pagehide", drafts.flush);
+      drafts.flush();
+    };
+  }, [drafts]);
+
+  const review = useMemo(() => drafts && { wt, drafts, reload, onChanged }, [wt, drafts, reload, onChanged]);
+
+  if (!state || !review) return <main className="blank">{error ? <p role="alert">{error}</p> : <p>Cargando…</p>}</main>;
 
   const changeBase = async (ref: string | null) => {
     await call("PUT", `/wt/${wt}/base`, { ref }).then(reload).catch((e) => setError(messageOf(e)));
   };
   const automatic = state.chosenBase === null || state.baseError ? (state.base.ref ?? "todo el repo") : null;
 
+  const open = state.comments.filter((c) => c.status === "open").length;
+  const goToThread = (path: string, id: string | null) => {
+    flushSync(() => setTab("files")); // the list has to be visible to scroll
+    list.current?.jumpToThread(path, id);
+  };
+
   return (
+    <ReviewContext value={review}>
     <main className="review">
       <header className="topbar">
         <div className="title">
           <h1>{branchName(state.worktree)}</h1>
           <span className="path" title={state.worktree.path}>{state.worktree.path}</span>
+        </div>
+        <div className="segmented" role="tablist" aria-label="Secciones de la review">
+          <button role="tab" aria-selected={tab === "files"} onClick={() => setTab("files")}>Archivos ({state.files.length})</button>
+          <button role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")}>
+            Overview{open > 0 && ` (${open} ${open === 1 ? "abierto" : "abiertos"})`}
+          </button>
         </div>
         <label className="base">
           Comparar contra
@@ -135,17 +166,23 @@ function ReviewScreen({ wt, view, onView }: ScreenProps) {
       {(error ?? state.baseError) && (
         <p className="banner" role="alert">{error ?? `${state.baseError} Usamos la automática.`}</p>
       )}
-      {state.files.length === 0 ? (
-        <div className="blank">
-          <h2>No hay cambios</h2>
-          <p>Esta rama está igual que {state.base.ref ?? "el repo vacío"}. Cuando edites o commitees algo, aparece acá.</p>
-        </div>
-      ) : (
-        <div className="files-pane">
-          <FileList files={state.files} active={active} onPick={(path) => list.current?.jumpTo(path)} />
-          <DiffList ref={list} wt={wt} state={state} view={view} onActive={setActive} />
-        </div>
-      )}
+      <div className="panel" role="tabpanel" aria-label="Archivos" hidden={tab !== "files"}>
+        {state.files.length === 0 ? (
+          <div className="blank">
+            <h2>No hay cambios</h2>
+            <p>Esta rama está igual que {state.base.ref ?? "el repo vacío"}. Cuando edites o commitees algo, aparece acá.</p>
+          </div>
+        ) : (
+          <div className="files-pane">
+            <FileList files={state.files} active={active} onPick={(path) => list.current?.jumpTo(path)} />
+            <DiffList ref={list} wt={wt} state={state} view={view} onActive={setActive} />
+          </div>
+        )}
+      </div>
+      <div className="panel" role="tabpanel" aria-label="Overview" hidden={tab !== "overview"}>
+        <Overview state={state} onGo={goToThread} />
+      </div>
     </main>
+    </ReviewContext>
   );
 }

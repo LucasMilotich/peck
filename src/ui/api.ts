@@ -25,11 +25,12 @@ export function rememberWorktree(wt: string | null): void {
   history.replaceState(null, "", wt ? `#wt=${wt}` : location.pathname);
 }
 
-export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method,
+      keepalive,
       headers: { "x-review-token": localStorage.getItem(TOKEN_KEY) ?? "" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

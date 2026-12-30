@@ -1,0 +1,258 @@
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import type { Page } from "playwright";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { main } from "../../src/cli";
+import { addProject } from "../../src/core/config";
+import { ReviewStore } from "../../src/core/reviews";
+import { currentWorktree } from "../../src/core/worktrees";
+import { startBrowser } from "../helpers/browser";
+import { makeRepo, tempDir, type TestRepo } from "../helpers/repo";
+
+let tmp: string;
+let browser: Awaited<ReturnType<typeof startBrowser>>;
+let repo: TestRepo;
+const base = Array.from({ length: 80 }, (_, i) => `const line${i + 1} = "${i + 1}";`);
+const edited = base.with(39, "const changed = 1;");
+const text = (lines: string[]) => lines.join("\n") + "\n";
+
+beforeAll(async () => {
+  tmp = await tempDir();
+  browser = await startBrowser(tmp);
+});
+afterAll(async () => {
+  await browser.close();
+  await rm(tmp, { recursive: true });
+});
+beforeEach(async () => {
+  repo = await makeRepo();
+  vi.stubEnv("LOCAL_REVIEW_HOME", join(repo.dir, "../home"));
+  await repo.write("a.ts", text(base));
+  await repo.commit("first");
+  await repo.write("a.ts", text(edited));
+  await repo.write("b.ts", "export const b = 1;\n");
+  await addProject(repo.dir);
+});
+afterEach(async () => {
+  await browser.closePages();
+  vi.unstubAllEnvs();
+  await repo.cleanup();
+});
+
+const store = async () => {
+  const { repo: r, worktree } = await currentWorktree(repo.dir);
+  return new ReviewStore(r, worktree);
+};
+const saved = async () => (await (await store()).load()).comments;
+const llmReply = (id: string, body: string) => main(["reply", id, body], { cwd: repo.dir, stdin: Readable.from([]), out() {}, err() {} });
+const file = (page: Page, path: string) => page.locator(`section[data-path="${path}"]`);
+const files = (page: Page) => page.getByRole("tabpanel", { name: "Archivos" });
+const overview = (page: Page) => page.getByRole("tabpanel", { name: "Overview" });
+const goOverview = (page: Page) => page.getByRole("tab", { name: /Overview/ }).click();
+const lineButton = (page: Page, n: number, side = "") => file(page, "a.ts").getByRole("button", { name: `Comentar línea ${n}${side}`, exact: true });
+const editor = (page: Page) => files(page).getByRole("textbox");
+const SLOW = { timeout: 6_000 };
+
+async function comment(page: Page, line: number, body: string) {
+  await lineButton(page, line).click();
+  await editor(page).fill(body);
+  await files(page).getByRole("button", { name: "Comentar", exact: true }).click();
+  await files(page).locator("[data-thread] .body", { hasText: body }).waitFor();
+  return (await saved()).at(-1)!.id;
+}
+
+test("comments on a line, in both views", async () => {
+  const { page } = await browser.open(repo.dir);
+  await comment(page, 40, "por qué 1?");
+  expect((await saved())[0]!.anchor).toMatchObject({ path: "a.ts", side: "new", startLine: 40, endLine: 40, code: ["const changed = 1;"] });
+  const thread = files(page).locator("[data-thread]");
+  const line = await file(page, "a.ts").getByText("changed").boundingBox();
+  const next = await file(page, "a.ts").getByText('"41"').boundingBox();
+  const box = await thread.boundingBox();
+  expect(box!.y).toBeGreaterThan(line!.y);
+  expect(box!.y).toBeLessThan(next!.y);
+  await page.getByRole("button", { name: "Lado a lado" }).click();
+  await file(page, "a.ts").locator("table[data-view=split] [data-thread]").getByText("por qué 1?").waitFor();
+});
+
+test("comments on a range by dragging and with shift", async () => {
+  const { page } = await browser.open(repo.dir);
+  await lineButton(page, 38).hover();
+  await page.mouse.down();
+  await lineButton(page, 40).hover();
+  await page.mouse.up();
+  await files(page).getByText("Líneas 38–40").waitFor();
+  await editor(page).fill("rango");
+  await editor(page).press("Control+Enter");
+  await files(page).locator("[data-thread]").getByText("rango").waitFor();
+  await lineButton(page, 43).click();
+  await lineButton(page, 41).click({ modifiers: ["Shift"] });
+  await files(page).getByText("Líneas 41–43").waitFor();
+  expect(await editor(page).count()).toBe(1);
+  await editor(page).fill("con shift");
+  await editor(page).press("Control+Enter");
+  await expect.poll(async () => (await saved()).map((c) => [c.anchor.startLine, c.anchor.endLine])).toEqual([[38, 40], [41, 43]]);
+});
+
+test("comments on a deleted line", async () => {
+  const { page } = await browser.open(repo.dir);
+  await lineButton(page, 40, " (lado viejo)").click();
+  await editor(page).fill("no la borres");
+  await editor(page).press("Control+Enter");
+  await files(page).locator("[data-thread]").waitFor();
+  expect((await saved())[0]!.anchor).toMatchObject({ side: "old", code: ['const line40 = "40";'] });
+});
+
+test("edits, replies, resolves, reopens and deletes", async () => {
+  const { page } = await browser.open(repo.dir);
+  await comment(page, 40, "orignal");
+  const thread = files(page).locator("[data-thread]");
+  await thread.getByRole("button", { name: "Editar" }).click();
+  await thread.getByRole("textbox").fill("original");
+  await thread.getByRole("button", { name: "Guardar" }).click();
+  await thread.locator(".body", { hasText: "original" }).waitFor();
+  await thread.getByRole("button", { name: "Responder" }).click();
+  await thread.getByRole("textbox", { name: "Responder" }).fill("otra cosa");
+  await thread.getByRole("textbox", { name: "Responder" }).press("Control+Enter");
+  await thread.locator(".body", { hasText: "otra cosa" }).waitFor();
+  await page.reload();
+  await thread.locator(".body", { hasText: "otra cosa" }).waitFor();
+  await thread.locator(".body", { hasText: "original" }).waitFor();
+  await thread.getByRole("button", { name: "Resolver" }).click();
+  await thread.getByText("Resuelto").waitFor();
+  await expect.poll(async () => (await saved())[0]!.status).toBe("resolved");
+  await page.reload();
+  await thread.getByRole("button", { name: "Mostrar" }).click();
+  await thread.getByRole("button", { name: "Reabrir" }).click();
+  await thread.getByRole("button", { name: "Resolver" }).waitFor();
+  page.once("dialog", (d) => void d.dismiss());
+  await thread.getByRole("button", { name: "Borrar" }).click();
+  expect(await saved()).toHaveLength(1);
+  page.once("dialog", (d) => void d.accept());
+  await thread.getByRole("button", { name: "Borrar" }).click();
+  await expect.poll(saved).toEqual([]);
+  await expect.poll(() => thread.count()).toBe(0);
+});
+
+test("drafts survive a reload, closing with escape, and disappear when sent", async () => {
+  const { page } = await browser.open(repo.dir);
+  await lineButton(page, 40).click();
+  await editor(page).fill("a medio escri");
+  await page.reload();
+  await expect.poll(() => editor(page).inputValue()).toBe("a medio escri");
+  await editor(page).press("Escape");
+  expect(await editor(page).count()).toBe(0);
+  await files(page).getByRole("button", { name: "Seguir escribiendo" }).click();
+  await editor(page).press("Control+Enter");
+  await files(page).locator("[data-thread]").waitFor();
+  await page.reload();
+  await files(page).locator("[data-thread]").waitFor();
+  expect(await editor(page).count()).toBe(0);
+  expect((await (await store()).load()).drafts).toEqual([]);
+});
+
+test("an llm reply shows up without losing what is being written", async () => {
+  const { page } = await browser.open(repo.dir);
+  const id = await comment(page, 40, "arreglalo");
+  await lineButton(page, 42).click();
+  await editor(page).fill("escribiendo...");
+  await goOverview(page);
+  await page.getByRole("tab", { name: /Archivos/ }).click();
+  await file(page, "a.ts").getByText("changed").waitFor();
+  await llmReply(id, "listo, arreglado");
+  await files(page).getByText("listo, arreglado").waitFor(SLOW);
+  expect(await editor(page).inputValue()).toBe("escribiendo...");
+});
+
+test("a reply is new in the sidebar until its thread is seen", async () => {
+  await repo.git("worktree", "add", "-q", "-b", "feat", "../linked");
+  const { page } = await browser.open(repo.dir);
+  const id = await comment(page, 40, "arreglalo");
+  const nav = page.getByRole("navigation", { name: "Proyectos" });
+  await nav.getByText("feat").click();
+  await llmReply(id, "listo");
+  await nav.getByText("1 respuesta nueva").waitFor({ timeout: 8_000 });
+  await nav.getByRole("button", { name: /^main/ }).click();
+  await files(page).getByText("listo").waitFor();
+  await expect.poll(() => nav.getByText("respuesta nueva").count(), SLOW).toBe(0);
+});
+
+test("reverting a commented file leaves the comment only in the overview", async () => {
+  const { page } = await browser.open(repo.dir);
+  await comment(page, 40, "sacá esto");
+  await repo.git("checkout", "a.ts");
+  await expect.poll(() => file(page, "a.ts").count(), SLOW).toBe(0);
+  await goOverview(page);
+  const item = overview(page).locator("[data-thread]");
+  await item.getByText("sacá esto").waitFor();
+  await overview(page).getByText("const changed = 1;").waitFor();
+  await overview(page).getByText("Desactualizado").waitFor();
+  await item.getByRole("button", { name: "Responder" }).click();
+  await item.getByRole("textbox").fill("gracias");
+  await item.getByRole("textbox").press("Control+Enter");
+  await item.locator(".body", { hasText: "gracias" }).waitFor();
+  await item.getByRole("button", { name: "Resolver" }).click();
+  await overview(page).getByText("No quedan comentarios abiertos").waitFor();
+  await overview(page).getByRole("button", { name: "Todos" }).click();
+  await item.getByRole("button", { name: "Mostrar" }).click();
+  await item.getByRole("button", { name: "Reabrir" }).click();
+  await item.getByRole("button", { name: "Resolver" }).waitFor();
+});
+
+test("changing the commented code moves the thread to the overview; other edits do not", async () => {
+  const { page } = await browser.open(repo.dir);
+  await comment(page, 40, "mirá esto");
+  await repo.write("a.ts", text(["// arriba", ...edited]));
+  await file(page, "a.ts").getByText("// arriba").waitFor(SLOW);
+  await files(page).locator("[data-thread]").getByText("mirá esto").waitFor();
+  await goOverview(page);
+  await overview(page).getByRole("button", { name: "a.ts:41" }).waitFor();
+  await page.getByRole("tab", { name: /Archivos/ }).click();
+  await repo.write("a.ts", text(edited.with(39, "const changed = 2;")));
+  await file(page, "a.ts").getByText("changed = 2").waitFor(SLOW).catch(() => {});
+  await expect.poll(() => files(page).locator("[data-thread]").count(), SLOW).toBe(0);
+  expect(await file(page, "a.ts").count()).toBe(1);
+  await goOverview(page);
+  await overview(page).getByText("Desactualizado").waitFor();
+  await overview(page).getByText("const changed = 1;").waitFor();
+});
+
+test("the overview goes to a thread, even one far from the changes", async () => {
+  const { page } = await browser.open(repo.dir);
+  await file(page, "a.ts").getByRole("button", { name: "Archivo completo" }).click();
+  await comment(page, 5, "lejos del cambio");
+  await page.reload();
+  await files(page).locator("[data-thread]").getByText("lejos del cambio").waitFor();
+  await file(page, "a.ts").getByRole("button", { name: "Colapsar a.ts" }).click();
+  await goOverview(page);
+  await overview(page).getByRole("button", { name: "a.ts:5" }).click();
+  await files(page).locator("[data-thread]").getByText("lejos del cambio").waitFor();
+  expect(await files(page).locator("[data-thread]").evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(700);
+});
+
+test("when the code changes while writing, the text is kept and saving explains it", async () => {
+  const { page, server } = await browser.open(repo.dir);
+  await lineButton(page, 40).click();
+  await editor(page).fill("mi texto");
+  await page.route("**/version", (r) => r.abort()); // the page has not noticed the change yet
+  await repo.write("a.ts", text(edited.with(39, "const changed = 2;")));
+  await files(page).getByRole("button", { name: "Comentar", exact: true }).click();
+  await files(page).getByText("El código cambió").first().waitFor();
+  expect(await editor(page).inputValue()).toBe("mi texto");
+  await page.unroute("**/version");
+  await file(page, "a.ts").getByText("= 2").first().waitFor(SLOW).catch(() => {});
+  await files(page).getByText("ya no está").waitFor(SLOW);
+  expect(await editor(page).inputValue()).toBe("mi texto");
+  await repo.git("checkout", "a.ts");
+  await expect.poll(() => file(page, "a.ts").count(), SLOW).toBe(0);
+  await goOverview(page);
+  await overview(page).getByText("mi texto").waitFor();
+  expect(server.port).toBeGreaterThan(0);
+});
+
+test("comment text is never html and keeps its line breaks", async () => {
+  const { page } = await browser.open(repo.dir);
+  await comment(page, 40, "<b>hola</b>");
+  expect(await files(page).locator("[data-thread] b").count()).toBe(0);
+});

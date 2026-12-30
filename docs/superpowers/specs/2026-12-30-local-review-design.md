@@ -60,12 +60,22 @@ sincronizar entre máquinas.
   hay ninguna, o el repo no tiene commits, el árbol vacío.
 - Binarios y archivos muy grandes se listan sin mostrar el contenido.
 
+### Pantalla
+
+- El diff muestra todos los archivos cambiados, uno debajo del otro. La lista de
+  la izquierda salta a cada uno. Cada archivo se puede colapsar.
+- Un archivo que deja de tener cambios sale de la lista y del diff, aunque tenga
+  comentarios.
+- El Overview reúne todos los hilos de la review, incluidos los que ya no tienen
+  lugar en el diff.
+
 ### Comentarios
 
 - Atados a la rama. En detached HEAD, atados al worktree.
 - Guardan archivo, lado, rango, texto del código y contexto cercano. Al cambiar
   el archivo se reubican buscando ese texto; si no está, quedan
-  "desactualizados" y muestran el código original guardado.
+  "desactualizados": salen del diff y se ven solo en el Overview, con el código
+  original guardado.
 - Estados: abierto y resuelto. Desde la UI se crean, editan, responden,
   resuelven, reabren y borran. Los borradores persisten.
 

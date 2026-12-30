@@ -26,7 +26,7 @@
 2. **Rutas con espacios, acentos, comillas o saltos de línea:** se listan y abren bien (Tarea 2).
 3. **Config de git del usuario** (`color.ui=always`, `diff.noprefix`, `diff.external`): no altera el diff (Tarea 2).
 4. **Archivos CRLF o sin salto final:** el diff y los comentarios apuntan a la línea correcta (Tareas 2 y 3).
-5. **Comentario en un archivo que ya no está en el diff** (el LLM revirtió el cambio, o ya se pusheó): sigue visible en el panel (Tarea 8).
+5. **Comentario en un archivo que ya no está en el diff** (el LLM revirtió el cambio, o ya se pusheó): el archivo sale del diff y el comentario queda en el Overview (Tarea 8).
 
 ## Estructura
 
@@ -41,7 +41,7 @@ src/core/config.ts     proyectos, preferencias, token
 src/highlight.ts       Shiki
 src/server/{http,api,lifecycle}.ts
 src/cli.ts
-src/ui/                App, Sidebar, FileList, DiffView, Thread, CommentsPanel, api, rows
+src/ui/                App, Sidebar, FileList, DiffList, FileDiff, Thread, Overview, api, rows
 tests/helpers/repo.ts  repos temporales
 ```
 
@@ -267,7 +267,7 @@ API (JSON; `:wt` = `Worktree.id`, resuelto solo entre proyectos agregados):
 
 ### Task 7: UI de navegación y diff
 
-**Files:** Create `vite.config.ts`, `src/ui/{index.html,main.tsx,App.tsx,Sidebar.tsx,FileList.tsx,DiffView.tsx,api.ts,rows.ts,styles.css}`, `tests/rows.test.ts`, `tests/e2e/diff.test.ts`
+**Files:** Create `vite.config.ts`, `src/ui/{index.html,main.tsx,App.tsx,Sidebar.tsx,FileList.tsx,DiffList.tsx,FileDiff.tsx,api.ts,rows.ts,styles.css}`, `tests/rows.test.ts`, `tests/e2e/diff.test.ts`
 
 **Interfaces — Consumes:** API de la Tarea 5. **Produces:**
 ```ts
@@ -280,21 +280,25 @@ pairRows(rows: Row[]): { left: Row | null; right: Row | null }[]
 - [ ] **Step 1: Tests que fallan de `rows`:** números correctos en contexto, agregado y borrado; huecos al inicio, entre hunks y al final; expandir 20 líneas achica el hueco; `full` no deja huecos; `pairRows` alinea 2 borradas con 3 agregadas y deja un `null`.
 - [ ] **Step 2: Tests e2e que fallan** (Playwright, repo real con dos worktrees):
   - La barra lateral muestra el proyecto, las dos ramas y la cantidad de archivos.
-  - Al elegir un archivo se ven líneas agregadas y borradas, con al menos dos colores de texto.
+  - Se ven todos los archivos cambiados, uno debajo del otro, con líneas agregadas y borradas y al menos dos colores de texto.
+  - Elegir un archivo en la lista lleva a su diff. Al scrollear, la lista marca el archivo visible.
+  - Colapsar un archivo oculta su diff. Uno con más de 1.500 líneas cambiadas empieza colapsado con "Mostrar diff".
+  - Con 200 archivos cambiados, abrir la review pide como máximo 20 archivos al servidor, y elegir el último lleva a él.
+  - Un archivo que deja de tener cambios desaparece de la lista y del diff.
   - Cambiar a lado a lado persiste al recargar. Expandir contexto y "Archivo completo" funcionan.
   - Agregar un proyecto por ruta funciona; una ruta inválida muestra el error.
   - Cambiar la base actualiza la lista.
   - Código con `<img src=x onerror=...>` se ve como texto.
-  - Editar un archivo en disco actualiza el diff en menos de 5 s, sin perder el archivo elegido ni el scroll.
+  - Editar un archivo en disco actualiza el diff en menos de 5 s, y el archivo que se está mirando no se mueve de lugar.
   - Ninguna solicitud sale de `127.0.0.1`.
 - [ ] **Step 3:** `npx vitest run tests/rows.test.ts tests/e2e/diff.test.ts` → FAIL.
-- [ ] **Step 4: Implementar.** Un archivo a la vez en el panel derecho. El token pasa del hash a `localStorage` y se borra de la URL. `version` cada 1,5 s y proyectos cada 5 s, solo con la pestaña visible. Estados vacíos: sin proyectos, sin cambios, binario, archivo grande. Claro y oscuro por `prefers-color-scheme`.
+- [ ] **Step 4: Implementar.** `DiffList` muestra todos los archivos en scroll continuo, con encabezado fijo por archivo. Cada `FileDiff` se carga con `IntersectionObserver` al acercarse a la pantalla; antes ocupa una altura estimada según sus líneas cambiadas. Al recargar, solo se vuelven a pedir los archivos ya cargados. El token pasa del hash a `localStorage` y se borra de la URL. `version` cada 1,5 s y proyectos cada 5 s, solo con la pestaña visible. Estados vacíos: sin proyectos, sin cambios, binario, archivo grande. Claro y oscuro por `prefers-color-scheme`.
 - [ ] **Step 5:** Mismo comando → PASS. Revisar capturas en ambos temas.
 - [ ] **Step 6:** Commit `feat: browse worktrees and diffs`.
 
 ### Task 8: UI de comentarios
 
-**Files:** Create `src/ui/Thread.tsx`, `src/ui/CommentsPanel.tsx`, `tests/e2e/comments.test.ts`; Modify `src/ui/App.tsx`, `src/ui/DiffView.tsx`, `src/ui/styles.css`
+**Files:** Create `src/ui/Thread.tsx`, `src/ui/Overview.tsx`, `tests/e2e/comments.test.ts`; Modify `src/ui/App.tsx`, `src/ui/FileDiff.tsx`, `src/ui/styles.css`
 
 **Interfaces — Consumes:** API de la Tarea 5 y `Row` de la Tarea 7.
 
@@ -304,10 +308,12 @@ pairRows(rows: Row[]): { left: Row | null; right: Row | null }[]
   - Editar, responder, resolver, reabrir y borrar (con confirmación) persisten al recargar.
   - Un borrador sobrevive a recargar la página.
   - `review reply` por CLI aparece en menos de 5 s, sin perder el texto que se está escribiendo, y suma "respuesta nueva" en la barra lateral hasta que se ve el hilo.
-  - Revertir el archivo comentado lo saca del diff, pero el comentario sigue en el panel "Comentarios", como desactualizado y con su código original.
+  - Revertir el archivo comentado lo saca de la lista y del diff; el comentario queda en el Overview, con su código original.
+  - Cambiar el código comentado en un archivo que sigue en el diff saca el hilo del diff y lo deja en el Overview como desactualizado. Un cambio en otra parte del archivo lo deja junto a su línea.
+  - En el Overview se puede responder, resolver y reabrir cualquier hilo, también los desactualizados.
   - Ante un 409 se avisa que el código cambió y se conserva el texto.
 - [ ] **Step 2:** `npx vitest run tests/e2e/comments.test.ts` → FAIL.
-- [ ] **Step 3: Implementar.** Cmd/Ctrl+Enter guarda y Esc cierra conservando el borrador. Borradores con espera de 400 ms. El panel lista todos los hilos, con filtro abiertos/todos, y lleva a la línea. Los mensajes son texto plano con saltos de línea.
+- [ ] **Step 3: Implementar.** Cmd/Ctrl+Enter guarda y Esc cierra conservando el borrador. Borradores con espera de 400 ms. El Overview es una pestaña junto a "Archivos", con la cantidad de abiertos. Lista todos los hilos, con filtro abiertos/todos; los que tienen lugar en el diff llevan a su línea. Los mensajes son texto plano con saltos de línea.
 - [ ] **Step 4:** Mismo comando → PASS. Revisar capturas en ambos temas.
 - [ ] **Step 5:** Commit `feat: comment on diffs`.
 

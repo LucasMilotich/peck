@@ -214,7 +214,7 @@ export async function readFile(wt: Worktree, base: Base, path: string, files?: C
   return { file, oldText, newText, omitted: null, hunks: await findHunks(wt, file, oldText, newText) };
 }
 
-async function readBlob(wt: Worktree, sha: string): Promise<Buffer | "large"> {
+export async function readBlob(wt: Worktree, sha: string): Promise<Buffer | "large"> {
   if (Number(await gitText(wt.path, ["cat-file", "-s", sha])) > MAX_BYTES) return "large";
   return git(wt.path, ["cat-file", "blob", sha]);
 }

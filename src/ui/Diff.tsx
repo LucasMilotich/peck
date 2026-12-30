@@ -55,14 +55,15 @@ export function Diff({ content, view, full, revealed, onReveal, comments, focusI
     if (reveal) shown.push({ side, from: start - CONTEXT, to: end + CONTEXT });
   };
   for (const c of comments)
-    put(c.anchor.side, c.startLine!, c.endLine!, c.status === "open" || c.id === focusId, <Thread key={c.id} comment={c} />);
+    put(c.anchor.side, c.startLine!, c.endLine!, c.status === "open" || c.messages.length > c.readCount || c.id === focusId, <Thread key={c.id} comment={c} />);
   for (const d of fileDrafts)
     if (d.place)
       put(d.anchor.side, d.place.startLine, d.place.endLine, true, <NewComment key={d.key} draftKey={d.key} open={d.open} anchor={d.anchor} place={d.place} />);
 
   const { selection, onPress, onEnter } = useLineSelection((side, start, end, replaces) => {
     if (replaces && !drafts.body(replaces).trim()) drafts.discard(replaces);
-    const key = newKey(path, side, start, end);
+    const same = fileDrafts.find((d) => d.anchor.side === side && d.place?.startLine === start && d.place.endLine === end);
+    const key = same?.key ?? newKey();
     drafts.open(key, makeAnchor(path, side, start, end, lines[side]));
     return key;
   });

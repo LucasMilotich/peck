@@ -53,7 +53,8 @@ test("simultaneous launches share one server", async () => {
 
 test("uses another port when the usual one is taken", async () => {
   const blocker = createServer().listen(7357, "127.0.0.1");
-  await new Promise((r) => blocker.once("listening", r));
+  // If something else already has the port, it is taken all the same.
+  await new Promise((r) => blocker.once("listening", r).once("error", r));
   const url = urlIn((await cli.run(["--no-open"])).out);
   expect(url.port).not.toBe("7357");
   expect(await get(url, "/api/health")).toHaveProperty("version");
@@ -102,4 +103,15 @@ test("opens the browser, and survives not having one", async () => {
   await writeFile(join(gitOnly, "git"), `#!/bin/sh\nPATH="${process.env.PATH}" exec git "$@"\n`);
   await chmod(join(gitOnly, "git"), 0o755);
   expect(await cli.run([], { env: { PATH: gitOnly } })).toMatchObject({ code: 0, err: "" });
+});
+
+test("waits for a busy server instead of starting another one", async () => {
+  await cli.run(["--no-open"]);
+  const { pid } = await state();
+  process.kill(pid, "SIGSTOP");
+  const second = cli.run(["--no-open"]);
+  await new Promise((r) => setTimeout(r, 3_000));
+  process.kill(pid, "SIGCONT");
+  expect((await second).code).toBe(0);
+  expect((await state()).pid).toBe(pid);
 });

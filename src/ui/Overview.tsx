@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReviewState } from "../server/api";
 import { useDraftBody, useDrafts, useReview, type DraftView } from "./drafts";
 import { Thread } from "./Thread";
@@ -12,7 +12,10 @@ interface Props {
 export function Overview({ state, onGo }: Props) {
   const [all, setAll] = useState(false);
   const inDiff = new Set(state.files.map((f) => f.path));
-  const shown = state.comments.filter((c) => all || c.status === "open");
+  // A resolved comment with a new reply stays here even after it is read, so it does not vanish while reading.
+  const surfaced = useRef(new Set<string>());
+  for (const c of state.comments) if (c.messages.length > c.readCount) surfaced.current.add(c.id);
+  const shown = state.comments.filter((c) => all || c.status === "open" || surfaced.current.has(c.id));
   const drafts = useDrafts().filter((d) => d.anchor);
 
   return (

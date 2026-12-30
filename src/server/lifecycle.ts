@@ -22,20 +22,33 @@ const entryPoint = () => realpath(process.argv[1]!);
 /** Changes whenever the installed app does, even if its version number does not. */
 const buildId = async () => String((await stat(await entryPoint())).mtimeMs);
 
-/** Asks the recorded server who it is. Null unless it is ours: it must accept our token. */
+/**
+ * Asks the recorded server who it is. Null unless it is ours: it must accept our token.
+ * A server that is alive but slow is still ours: starting another one would orphan it.
+ */
 async function findRunning(): Promise<(Running & { version: string }) | null> {
   const state = await readJson<Running | null>(stateFile(), null).catch(() => null);
-  if (!state) return null;
+  if (!state || !isAlive(state.pid)) return null;
   try {
     const res = await fetch(`http://127.0.0.1:${state.port}/api/health`, {
       headers: { "x-review-token": await getToken() },
-      signal: AbortSignal.timeout(2_000),
+      signal: AbortSignal.timeout(START_TIMEOUT_MS),
     });
     if (!res.ok) return null;
     const { version, pid } = (await res.json()) as { version: string; pid: number };
     return { port: state.port, pid, version };
-  } catch {
-    return null;
+  } catch (e) {
+    if ((e as Error).name !== "TimeoutError") return null;
+    throw new Error(`La app está abierta (proceso ${state.pid}) pero no responde. Probá de nuevo en un rato o terminá ese proceso.`);
+  }
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 

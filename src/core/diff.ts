@@ -1,4 +1,5 @@
-import { lstat, readFile as fsRead, readlink, realpath } from "node:fs/promises";
+import { lstat, mkdtemp, readFile as fsRead, readlink, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { git, GitError, gitText } from "./git";
 import type { Worktree } from "./worktrees";
@@ -106,8 +107,9 @@ export async function listBranches(wt: Worktree): Promise<string[]> {
     .map((line) => line.slice(1));
 }
 
+/** autoRefreshIndex would make a plain diff write the index of the repo. */
 const DIFF = [
-  "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--no-abbrev",
+  "-c", "diff.autoRefreshIndex=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--no-abbrev",
   "--ignore-submodules=dirty", "--inter-hunk-context=0", "-M",
 ];
 
@@ -116,7 +118,8 @@ export async function listFiles(wt: Worktree, base: Base): Promise<ChangedFile[]
     gitText(wt.path, [...DIFF, "--raw", "--numstat", "-z", base.commit, "--"]),
     gitText(wt.path, ["ls-files", "--others", "--exclude-standard", "-z"]),
   ]);
-  const files = parseChanges(diff);
+  const { files, suspects } = parseChanges(diff);
+  for (const path of await sameContent(wt, suspects)) files.delete(path);
   const newPaths = untracked.split("\0").filter(Boolean);
   for (let i = 0; i < newPaths.length; i += 32) {
     const batch = await Promise.all(newPaths.slice(i, i + 32).map((p) => describeUntracked(wt, p)));
@@ -132,8 +135,9 @@ export async function listFiles(wt: Worktree, base: Base): Promise<ChangedFile[]
 }
 
 /** Parses `git diff --raw --numstat -z`: every raw entry comes first, then every numstat entry. */
-function parseChanges(out: string): Map<string, ChangedFile> {
+function parseChanges(out: string): { files: Map<string, ChangedFile>; suspects: ChangedFile[] } {
   const files = new Map<string, ChangedFile>();
+  const sameMode = new Set<ChangedFile>();
   const tokens = out.split("\0");
   let i = 0;
   while (tokens[i]?.startsWith(":")) {
@@ -143,7 +147,7 @@ function parseChanges(out: string): Map<string, ChangedFile> {
     const path = moved ? tokens[i++]! : first;
     if (files.has(path) && status === "U") continue;
     const mode = newMode === "000000" ? oldMode : newMode;
-    files.set(path, {
+    const file: ChangedFile = {
       path,
       oldPath: moved ? first : null,
       status: moved ? "renamed" : status === "A" ? "added" : status === "D" ? "deleted" : "modified",
@@ -152,7 +156,9 @@ function parseChanges(out: string): Map<string, ChangedFile> {
       binary: false,
       kind: mode === "160000" ? "submodule" : mode === "120000" ? "symlink" : "file",
       oldSha: /^0+$/.test(oldSha) ? null : oldSha,
-    });
+    };
+    files.set(path, file);
+    if (status === "M" && oldMode === newMode && file.kind === "file") sameMode.add(file);
   }
   while (i < tokens.length && tokens[i]) {
     const [added, deleted, inline] = splitStat(tokens[i++]!);
@@ -169,7 +175,18 @@ function parseChanges(out: string): Map<string, ChangedFile> {
       file.deletions = Number(deleted);
     }
   }
-  return files;
+  // Without refreshing the index, git also lists files that were only touched.
+  return { files, suspects: [...sameMode].filter((f) => f.binary || f.additions + f.deletions === 0) };
+}
+
+async function sameContent(wt: Worktree, files: ChangedFile[]): Promise<string[]> {
+  const same: string[] = [];
+  for (let i = 0; i < files.length; i += 100) {
+    const batch = files.slice(i, i + 100);
+    const hashes = await query(wt, ["hash-object", "--", ...batch.map((f) => f.path)]);
+    hashes?.split("\n").forEach((sha, k) => sha === batch[k]!.oldSha && same.push(batch[k]!.path));
+  }
+  return same;
 }
 
 function splitStat(token: string): [string, string, string] {
@@ -222,7 +239,7 @@ export async function readFile(wt: Worktree, base: Base, path: string, files?: C
 
   const oldText = oldContent?.toString("utf8") ?? null;
   const newText = newContent?.toString("utf8") ?? null;
-  return { file, oldText, newText, omitted: null, hunks: await findHunks(wt, file, oldText, newText) };
+  return { file, oldText, newText, omitted: null, hunks: await findHunks(oldText, newText) };
 }
 
 export async function readBlob(wt: Worktree, sha: string): Promise<Buffer | "large"> {
@@ -247,17 +264,29 @@ export async function readWorktreeFile(wt: Worktree, path: string): Promise<Buff
   }
 }
 
-async function findHunks(wt: Worktree, file: ChangedFile, oldText: string | null, newText: string | null): Promise<Hunk[]> {
-  const oldCount = splitLines(oldText ?? "").length;
-  const newCount = splitLines(newText ?? "").length;
-  if (oldCount === 0 && newCount === 0) return [];
-  if (oldCount === 0) return [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: newCount }];
-  if (newCount === 0) return [{ oldStart: 1, oldLines: oldCount, newStart: 0, newLines: 0 }];
-  const out = await gitText(wt.path, [...DIFF, "--text", "-U0", file.oldSha!, "--", file.path]);
-  return [...out.matchAll(/(?:^|\n)@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/g)].map((m) => ({
-    oldStart: Number(m[1]),
-    oldLines: Number(m[2] ?? 1),
-    newStart: Number(m[3]),
-    newLines: Number(m[4] ?? 1),
-  }));
+/**
+ * Compares the same two texts that are shown. Asking git for the diff of the file instead would apply
+ * its line ending and clean filter settings, and the line numbers would not match.
+ */
+async function findHunks(oldText: string | null, newText: string | null): Promise<Hunk[]> {
+  const oldLines = splitLines(oldText ?? "");
+  const newLines = splitLines(newText ?? "");
+  if (oldLines.length === 0 && newLines.length === 0) return [];
+  if (oldLines.length === 0) return [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: newLines.length }];
+  if (newLines.length === 0) return [{ oldStart: 1, oldLines: oldLines.length, newStart: 0, newLines: 0 }];
+  const dir = await mkdtemp(join(tmpdir(), "local-review-"));
+  try {
+    const write = (name: string, lines: string[]) => writeFile(join(dir, name), lines.join("\n") + "\n", { mode: 0o600 });
+    await Promise.all([write("old", oldLines), write("new", newLines)]);
+    const args = ["-c", "core.autocrlf=false", ...DIFF, "--no-index", "--text", "-U0", "--", "old", "new"];
+    const out = await gitText(dir, args, { okCodes: [1] });
+    return [...out.matchAll(/(?:^|\n)@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/g)].map((m) => ({
+      oldStart: Number(m[1]),
+      oldLines: Number(m[2] ?? 1),
+      newStart: Number(m[3]),
+      newLines: Number(m[4] ?? 1),
+    }));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }

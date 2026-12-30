@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile as fsRead, rename, rm, symlink } from "node:fs/promises";
+import { chmod, readFile as fsRead, rename, rm, symlink, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { listBranches, listFiles, MAX_BYTES, readFile, resolveBase, splitLines } from "../src/core/diff";
@@ -159,7 +159,7 @@ test("handles CRLF and a missing final newline", async () => {
   await repo.write("crlf.ts", "a\r\nb\r\nc");
   await repo.commit("crlf");
   await repo.write("crlf.ts", "a\r\nb\r\nc\r\nd");
-  expect((await open("crlf.ts")).hunks).toEqual([{ oldStart: 3, oldLines: 1, newStart: 3, newLines: 2 }]);
+  expect((await open("crlf.ts")).hunks).toEqual([{ oldStart: 3, oldLines: 0, newStart: 4, newLines: 1 }]);
 });
 
 test("omits binary, large and submodule content", async () => {
@@ -203,4 +203,35 @@ test("never writes the index", async () => {
   expect((await files()).map((f) => f.path)).toEqual(["b.ts"]);
   await open("b.ts");
   expect(await hash()).toBe(before);
+});
+
+test("a touched file with the same content is not a change, and the index stays as is", async () => {
+  await repo.write("run.sh", "x\n");
+  await repo.write("img.png", Buffer.from([1, 0, 2]));
+  await repo.commit("more");
+  const read = () => fsRead(join(repo.dir, ".git/index"), "base64");
+  const before = await read();
+  const later = new Date(Date.now() + 5_000);
+  for (const f of ["a.ts", "img.png", "run.sh"]) await utimes(join(repo.dir, f), later, later);
+  await chmod(join(repo.dir, "run.sh"), 0o755);
+  expect((await files()).map((f) => f.path)).toEqual(["run.sh"]);
+  expect(await read()).toBe(before);
+});
+
+test.each([["core.autocrlf", "input"], ["core.autocrlf", "true"], ["text=auto", ""]])("CRLF files keep small diffs with %s %s", async (setting, value) => {
+  await repo.write("crlf.ts", "a\r\nb\r\nc\r\nd\r\n");
+  await repo.commit("crlf");
+  if (value) await repo.git("config", setting, value);
+  else await repo.write(".gitattributes", "* text=auto\n");
+  await repo.write("crlf.ts", "a\r\nb\r\nX\r\nd\r\n");
+  expect((await open("crlf.ts")).hunks).toEqual([{ oldStart: 3, oldLines: 1, newStart: 3, newLines: 1 }]);
+});
+
+test("with a clean filter, hunks match the text on screen", async () => {
+  await repo.git("config", "filter.strip.clean", "grep -v OUTPUT");
+  await repo.write(".gitattributes", "*.nb filter=strip\n");
+  await repo.write("x.nb", "a\nOUTPUT\nb\n");
+  await repo.commit("filtered");
+  await repo.write("x.nb", "a\nOUTPUT\nB\n");
+  expect(await open("x.nb")).toMatchObject({ oldText: "a\nb\n", hunks: [{ oldStart: 2, oldLines: 1, newStart: 2, newLines: 2 }] });
 });

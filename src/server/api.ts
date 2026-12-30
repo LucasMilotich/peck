@@ -31,6 +31,8 @@ export interface ProjectSummary extends Project {
 }
 
 export interface ReviewState {
+  /** Which review this is: it changes when the worktree switches branches. */
+  reviewKey: string;
   worktree: Worktree;
   base: Base;
   chosenBase: string | null;
@@ -135,7 +137,7 @@ export function createApi(appVersion: string) {
       locateComments(ctx.wt, ctx.base, ctx.review.comments, files),
     ]);
     return {
-      worktree: ctx.wt, base: ctx.base, chosenBase: ctx.review.base, baseError: ctx.baseError,
+      reviewKey: reviewKey(ctx.wt), worktree: ctx.wt, base: ctx.base, chosenBase: ctx.review.base, baseError: ctx.baseError,
       branches, files, comments, drafts: ctx.review.drafts, ...versions,
     };
   }
@@ -191,7 +193,7 @@ export function createApi(appVersion: string) {
         return store.setBase(ref);
       }
       case "PUT drafts":
-        return store.saveDraft({ key: string(body, "key"), body: string(body, "body"), anchor: (body.anchor ?? null) as Anchor | null });
+        return saveDraft(store, body);
       case "POST comments":
         return addComment(ctx, body);
       case "PATCH comments/:id":
@@ -209,7 +211,11 @@ export function createApi(appVersion: string) {
     }
   }
 
-  return async (method: string, url: URL, input: unknown): Promise<unknown> => {
+  /**
+   * `expectedKey` is the review the page is showing. If the worktree switched branches since,
+   * drafts still go to the review they were written for, and other writes are refused.
+   */
+  return async (method: string, url: URL, input: unknown, expectedKey: string | null): Promise<unknown> => {
     const body = (input && typeof input === "object" ? input : {}) as Fields;
     const [, , root, id, ...rest] = url.pathname.split("/");
     switch (`${method} ${root}${id ? "/:id" : ""}`) {
@@ -228,8 +234,17 @@ export function createApi(appVersion: string) {
     }
     if (root !== "wt" || !id) throw new HttpError(404, "No encontrado.");
     const { repo, wt } = await findWorktree(id);
+    if (expectedKey !== null && method !== "GET" && expectedKey !== reviewKey(wt)) {
+      if (!/^(branch|worktree):./.test(expectedKey)) throw new HttpError(400, "Review inválida.");
+      if (method === "PUT" && rest[0] === "drafts") return saveDraft(new ReviewStore(repo, wt, expectedKey), body);
+      throw new HttpError(409, "El worktree cambió de rama. Tu texto quedó guardado como borrador en la rama anterior.");
+    }
     return worktreeRoute(await openContext(repo, wt), method, rest, url, body);
   };
+}
+
+function saveDraft(store: ReviewStore, body: Fields): Promise<void> {
+  return store.saveDraft({ key: string(body, "key"), body: string(body, "body"), anchor: (body.anchor ?? null) as Anchor | null });
 }
 
 function string(body: Fields, name: string): string {

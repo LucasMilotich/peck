@@ -32,3 +32,20 @@ test("very long files are plain text", async () => {
 test.each(["const a = 1;\r\n\r\n  b()\r\n", "a\rb\n'c'", "", "\n", "const s = `\n${1}\n`"])("tokens rebuild every line of %j", async (text) => {
   expect((await highlight("a.ts", text)).map((l) => l.map((t) => t[0]).join(""))).toEqual(splitLines(text));
 });
+
+test("a long file does not freeze the server", async () => {
+  const line = "export const Item = ({ a, b }: Props) => <div className={`x ${a}`} onClick={() => go(b)}>{a ?? 'none'}</div>;\n";
+  await highlight("warm.tsx", line);
+  let longest = 0;
+  let last = performance.now();
+  const timer = setInterval(() => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  }, 1);
+  const tokens = await highlight("a.tsx", line.repeat(4_000));
+  longest = Math.max(longest, performance.now() - last);
+  clearInterval(timer);
+  expect(tokens).toHaveLength(4_000);
+  expect(tokens[3_999]).toEqual(tokens[0]);
+  expect(longest).toBeLessThan(500);
+});

@@ -11,6 +11,11 @@ import { branchName, Sidebar } from "./Sidebar";
 
 const launchedWith = readLaunchParams();
 
+window.addEventListener("pagehide", DraftStore.flushAll);
+window.addEventListener("beforeunload", (e) => {
+  if (DraftStore.hasFailed()) e.preventDefault(); // there is text that could not be saved
+});
+
 export function App() {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [selected, setSelected] = useState(launchedWith);
@@ -87,7 +92,7 @@ function ReviewScreen({ wt, view, onView, onChanged }: ScreenProps) {
   const list = useRef<DiffListHandle>(null);
   const version = useRef<string | null>(null);
   const [tab, setTab] = useState<"files" | "overview">("files");
-  /** Created with the first load. From then on, this tab owns its drafts. */
+  /** Belongs to the branch being shown: it is replaced when the worktree switches to another. */
   const [drafts, setDrafts] = useState<DraftStore | null>(null);
 
   const reload = useCallback(async () => {
@@ -95,7 +100,7 @@ function ReviewScreen({ wt, view, onView, onChanged }: ScreenProps) {
       const next = await call<ReviewState>("GET", `/wt/${wt}`);
       version.current = next.version;
       setState(next);
-      setDrafts((current) => current ?? new DraftStore(wt, next.drafts));
+      setDrafts(DraftStore.for(wt, next.reviewKey, next.drafts));
       setError(null);
     } catch (e) {
       setError(messageOf(e));
@@ -108,19 +113,13 @@ function ReviewScreen({ wt, view, onView, onChanged }: ScreenProps) {
       const current = await call<{ version: string }>("GET", `/wt/${wt}/version`);
       if (current.version !== version.current) await reload();
       else setError(null);
+      drafts?.retry();
     } catch (e) {
       setError(messageOf(e));
     }
   }, 1_500);
 
-  useEffect(() => {
-    if (!drafts) return;
-    window.addEventListener("pagehide", drafts.flush);
-    return () => {
-      window.removeEventListener("pagehide", drafts.flush);
-      drafts.flush();
-    };
-  }, [drafts]);
+  useEffect(() => () => drafts?.flush(), [drafts]);
 
   const review = useMemo(() => drafts && { wt, drafts, reload, onChanged }, [wt, drafts, reload, onChanged]);
 
@@ -139,7 +138,7 @@ function ReviewScreen({ wt, view, onView, onChanged }: ScreenProps) {
 
   return (
     <ReviewContext value={review}>
-    <main className="review">
+    <main className="review" key={state.reviewKey}>
       <header className="topbar">
         <div className="title">
           <h1>{branchName(state.worktree)}</h1>

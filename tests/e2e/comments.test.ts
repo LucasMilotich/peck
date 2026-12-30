@@ -256,3 +256,88 @@ test("comment text is never html and keeps its line breaks", async () => {
   await comment(page, 40, "<b>hola</b>");
   expect(await files(page).locator("[data-thread] b").count()).toBe(0);
 });
+
+test("switching branches with the page open keeps each branch's drafts apart", async () => {
+  await repo.git("branch", "feat");
+  const { page } = await browser.open(repo.dir);
+  await lineButton(page, 40).click();
+  await editor(page).fill("borrador de main");
+  await page.waitForTimeout(700);
+  await editor(page).fill("borrador de main, sin guardar");
+  await repo.git("switch", "-q", "feat");
+  await page.getByRole("heading", { name: "feat" }).waitFor(SLOW);
+  await expect.poll(() => editor(page).count(), SLOW).toBe(0);
+  await lineButton(page, 40).click();
+  await editor(page).fill("borrador de feat");
+  await page.waitForTimeout(700);
+  expect((await (await store()).load()).drafts.map((d) => d.body)).toEqual(["borrador de feat"]);
+  await repo.git("switch", "-q", "main");
+  await expect.poll(() => editor(page).inputValue().catch(() => ""), SLOW).toBe("borrador de main, sin guardar");
+  await page.reload();
+  await expect.poll(() => editor(page).inputValue().catch(() => "")).toBe("borrador de main, sin guardar");
+});
+
+test("editing a comment survives its line moving", async () => {
+  const { page } = await browser.open(repo.dir);
+  await comment(page, 40, "hola");
+  const thread = files(page).locator("[data-thread]");
+  await thread.getByRole("button", { name: "Editar" }).click();
+  await thread.getByRole("textbox").fill("hola editado");
+  await repo.write("a.ts", text(["// arriba", ...edited]));
+  await file(page, "a.ts").getByText("// arriba").waitFor(SLOW);
+  expect(await thread.getByRole("textbox").inputValue()).toBe("hola editado");
+  await page.reload();
+  await expect.poll(() => thread.getByRole("textbox").inputValue().catch(() => "")).toBe("hola editado");
+  await thread.getByRole("button", { name: "Guardar" }).click();
+  await expect.poll(async () => (await saved())[0]!.messages[0]!.body).toBe("hola editado");
+});
+
+test("a draft that could not be saved says so and is saved later", async () => {
+  const { page } = await browser.open(repo.dir);
+  await page.route("**/drafts", (r) => r.abort());
+  await lineButton(page, 40).click();
+  await editor(page).fill("no me pierdas");
+  await files(page).getByText("Todavía sin guardar").waitFor();
+  await page.unroute("**/drafts");
+  await expect.poll(async () => (await (await store()).load()).drafts.map((d) => d.body), SLOW).toEqual(["no me pierdas"]);
+  await expect.poll(() => files(page).getByText("Todavía sin guardar").count()).toBe(0);
+});
+
+test("an old draft does not block a new comment on the same line", async () => {
+  const { page } = await browser.open(repo.dir);
+  await lineButton(page, 40).click();
+  await editor(page).fill("viejo");
+  await repo.write("a.ts", text(edited.with(39, "const changed = 2;")));
+  await files(page).getByText("ya no está").waitFor(SLOW);
+  await lineButton(page, 40).click();
+  await files(page).getByText("Línea 40").waitFor();
+  await expect.poll(() => editor(page).count()).toBe(2);
+});
+
+test("replying in the overview focuses the text box", async () => {
+  const { page } = await browser.open(repo.dir);
+  await comment(page, 40, "hola");
+  await goOverview(page);
+  await overview(page).getByRole("button", { name: "Responder" }).click();
+  await page.keyboard.type("directo");
+  expect(await overview(page).getByRole("textbox").inputValue()).toBe("directo");
+});
+
+test("a new reply on a resolved comment can be seen", async () => {
+  const { page } = await browser.open(repo.dir);
+  const id = await comment(page, 40, "hola");
+  await files(page).getByRole("button", { name: "Resolver" }).click();
+  await files(page).getByText("Resuelto").waitFor();
+  await goOverview(page);
+  await llmReply(id, "una cosa más");
+  await overview(page).getByText("una cosa más").waitFor(SLOW);
+});
+
+test("a file that failed to load is tried again", async () => {
+  const { page } = await browser.open(null);
+  await page.route("**/file?*", (r) => r.abort());
+  await page.reload();
+  await file(page, "a.ts").getByRole("alert").waitFor();
+  await page.unroute("**/file?*");
+  await file(page, "a.ts").getByText("changed").waitFor(SLOW);
+});

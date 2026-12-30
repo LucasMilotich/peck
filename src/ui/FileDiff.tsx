@@ -11,6 +11,7 @@ import { plural } from "./Sidebar";
 
 const HUGE = 1_500;
 const ROW_HEIGHT = 20;
+const RETRY_MS = 3_000;
 
 interface Props {
   ref: Ref<HTMLElement>;
@@ -33,6 +34,7 @@ export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, fo
   const [revealed, setRevealed] = useState<Reveal[]>([]);
   const [content, setContent] = useState<OpenedFile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const changes = file.additions + file.deletions;
   const held = changes > HUGE && !forced;
@@ -41,18 +43,24 @@ export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, fo
   useEffect(() => {
     if (!wanted) return;
     let stale = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     call<OpenedFile>("GET", `/wt/${wt}/file?path=${encodeURIComponent(file.path)}`).then(
       (c) => {
         if (stale) return;
         setContent(c);
         setError(null);
       },
-      (e) => !stale && setError(messageOf(e)),
+      (e) => {
+        if (stale) return;
+        setError(messageOf(e));
+        retry = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
+      },
     );
     return () => {
       stale = true;
+      clearTimeout(retry);
     };
-  }, [wanted, wt, file.path, filesVersion]);
+  }, [wanted, wt, file.path, filesVersion, attempt]);
 
   useEffect(() => {
     if (!focus) return;
@@ -89,6 +97,8 @@ export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, fo
         <div style={{ height: estimateHeight(file) }} />
       ) : content.omitted ? (
         <p className="message">{OMITTED[content.omitted]}</p>
+      ) : content.hunks.length === 0 && changes > 0 ? (
+        <p className="message">Solo cambiaron los finales de línea.</p>
       ) : (
         <Diff
           content={content}

@@ -50,3 +50,21 @@ test("line endings do not matter", () => {
   const a = anchor(4, 4, splitLines(text));
   expect(relocate(a, splitLines(text.replaceAll("\n", "\r\n")))).toEqual({ startLine: 4, endLine: 4 });
 });
+
+test("does not jump to the same statement in another function when the original was fixed", () => {
+  const from = ["function a() {", "  if (!x) {", "    return null;", "  }", "  go();", "}", "function b() {", "  if (!x) {", "    return null;", "  }", "  stop();", "}"];
+  expect(relocate(anchor(3, 3, from), from)).toEqual({ startLine: 3, endLine: 3 });
+  expect(relocate(anchor(3, 3, from), from.with(2, "    throw new Error();"))).toBeNull();
+  expect(relocate(anchor(3, 3, from), from.toSpliced(2, 1))).toBeNull();
+});
+
+test("a brace next to it is no evidence", () => {
+  const from = ["function a() {", "  return null;", "}"];
+  expect(relocate(anchor(2, 2, from), ["function b() {", "  go();", "  return null;", "}"])).toBeNull();
+});
+
+test("still follows the code when lines are added right next to it", () => {
+  const from = ["one();", "two();", "check();", "three();", "four();"];
+  expect(relocate(anchor(3, 3, from), ["one();", "two();", "NEW();", "check();", "NEW2();", "three();", "four();"])).toEqual({ startLine: 4, endLine: 4 });
+  expect(relocate(anchor(3, 3, from), ["one();", "two();", "NEW();", "check();", "three();", "four();"])).toEqual({ startLine: 4, endLine: 4 });
+});

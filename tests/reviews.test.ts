@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { makeAnchor } from "../src/core/anchor";
@@ -124,4 +124,17 @@ test("a comment on a renamed file survives the rename being undone", async () =>
   expect(await locateComments(worktree, base, (await s.load()).comments)).toMatchObject([{ path: "b.ts", startLine: 1 }]);
   await rm(join(repo.dir, "b.ts"));
   expect(await locateComments(worktree, base, (await s.load()).comments)).toMatchObject([{ path: "b.ts", outdated: true }]);
+});
+
+test("a file that cannot be read only makes its own comments outdated", async () => {
+  await repo.write("lib/a.ts", code.join("\n"));
+  await repo.commit("lib");
+  const s = await store();
+  await s.addComment(makeAnchor("lib/a.ts", "new", 2, 2, code), "inside");
+  await s.addComment(anchor(), "fine");
+  await rm(join(repo.dir, "lib"), { recursive: true });
+  await symlink("/etc", join(repo.dir, "lib"));
+  const { worktree } = await currentWorktree(repo.dir);
+  const located = await locateComments(worktree, await resolveBase(worktree, null), (await s.load()).comments);
+  expect(located.map((c) => c.outdated)).toEqual([true, false]);
 });

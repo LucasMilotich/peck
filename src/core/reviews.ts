@@ -26,7 +26,7 @@ export interface Comment {
 }
 
 export interface Draft {
-  /** "new:<path>:<side>:<start>-<end>" or "reply:<commentId>" */
+  /** "new:<random>", "reply:<commentId>" or "edit:<commentId>:<messageId>" */
   key: string;
   body: string;
   anchor: Anchor | null;
@@ -64,8 +64,7 @@ export class ReviewStore {
   readonly file: string;
   private readonly empty: Review;
 
-  constructor(repo: Repo, wt: Worktree) {
-    const key = reviewKey(wt);
+  constructor(repo: Repo, wt: Worktree, key = reviewKey(wt)) {
     this.file = join(repo.commonDir, "local-review", "reviews", `${shortHash(key)}.json`);
     this.empty = { version: 1, key, base: null, comments: [], drafts: [] };
   }
@@ -117,7 +116,7 @@ export class ReviewStore {
       return {
         ...r,
         comments: r.comments.filter((c) => c.id !== id),
-        drafts: r.drafts.filter((d) => d.key !== `reply:${id}`),
+        drafts: r.drafts.filter((d) => d.key !== `reply:${id}` && !d.key.startsWith(`edit:${id}:`)),
       };
     });
   }
@@ -177,8 +176,9 @@ export async function locateComments(wt: Worktree, base: Base, comments: Comment
 
 const toLines = (content: Buffer | "large" | null) => (content && content !== "large" ? splitLines(content.toString("utf8")) : []);
 
+/** A file that cannot be read has no lines: one bad file must not hide every other comment. */
 async function worktreeLines(wt: Worktree, path: string): Promise<string[]> {
-  return toLines(await readWorktreeFile(wt, path));
+  return toLines(await readWorktreeFile(wt, path).catch(() => null));
 }
 
 async function baseLines(wt: Worktree, base: Base, path: string): Promise<string[]> {

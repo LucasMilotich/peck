@@ -1,11 +1,17 @@
+import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import { bundledLanguages, codeToTokensWithThemes, type BundledLanguage } from "shiki";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { bundledLanguages, codeToTokens, type BundledLanguage, type GrammarState } from "shiki";
 import { splitLines } from "./core/diff";
 
 /** Text plus its color in the light and dark themes. An empty color inherits the default. */
 export type Token = [text: string, light: string, dark: string];
 
 const MAX_LINES = 10_000;
+/** Highlighting is synchronous: between chunks, the server attends other requests. */
+const CHUNK_LINES = 100;
+const CACHE_SIZE = 200;
+const cache = new Map<string, Token[][]>();
 
 const EXTENSIONS: Record<string, BundledLanguage> = {
   h: "c", hpp: "cpp", hh: "cpp", cc: "cpp", cxx: "cpp", htm: "html", svg: "xml", plist: "xml", xsd: "xml",
@@ -30,15 +36,31 @@ export async function highlight(path: string, text: string): Promise<Token[][]> 
   const plain = () => lines.map((line): Token[] => [[line, "", ""]]);
   const lang = languageOf(path);
   if (!lang || lines.length === 0 || lines.length > MAX_LINES) return plain();
-  const themed = await codeToTokensWithThemes(lines.join("\n"), {
-    lang,
-    themes: { light: "github-light", dark: "github-dark" },
-    tokenizeMaxLineLength: 2_000,
-  });
-  const result = themed.map((line) =>
-    line.map((t): Token => [t.content, t.variants.light?.color ?? "", t.variants.dark?.color ?? ""]),
-  );
+  const key = createHash("sha256").update(`${lang}\0${text}`).digest("hex");
+  const cached = cache.get(key);
+  if (cached) return cached;
+
+  const result: Token[][] = [];
+  let grammarState: GrammarState | undefined;
+  for (let i = 0; i < lines.length; i += CHUNK_LINES) {
+    const chunk = await codeToTokens(lines.slice(i, i + CHUNK_LINES).join("\n"), {
+      lang,
+      themes: { light: "github-light", dark: "github-dark" },
+      defaultColor: false,
+      tokenizeMaxLineLength: 2_000,
+      grammarState,
+    });
+    grammarState = chunk.grammarState;
+    for (const line of chunk.tokens)
+      result.push(line.map((t): Token => [t.content, colorOf(t.htmlStyle, "--shiki-light"), colorOf(t.htmlStyle, "--shiki-dark")]));
+    await nextTurn();
+  }
   // Lone carriage returns split lines differently: line numbers matter more than colors.
   const faithful = result.length === lines.length && result.every((line, i) => line.map((t) => t[0]).join("") === lines[i]);
-  return faithful ? result : plain();
+  const tokens = faithful ? result : plain();
+  cache.set(key, tokens);
+  if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
+  return tokens;
 }
+
+const colorOf = (style: string | Record<string, string> | undefined, name: string) => (typeof style === "object" ? (style[name] ?? "") : "");

@@ -192,3 +192,17 @@ test("rejects oversized and malformed bodies", async () => {
   const res = await fetch(`${server.url}${wt}/drafts`, { method: "PUT", headers: { "x-review-token": TOKEN }, body: "{oops" });
   expect(res.status).toBe(400);
 });
+
+test("writes from a page that still shows another branch never land on the current one", async () => {
+  const key = (await server.call("GET", wt)).body.reviewKey as string;
+  expect(key).toBe("branch:main");
+  const headers = { "x-review-key": encodeURIComponent(key) };
+  await repo.git("switch", "-q", "-c", "feat");
+  await server.call("PUT", `${wt}/drafts`, { key: "new:1", body: "de main", anchor: null }, headers);
+  const comment = { path: "a.ts", side: "new", startLine: 2, endLine: 2, body: "x", expectedCode: ["const b = 3"] };
+  expect((await server.call("POST", `${wt}/comments`, comment, headers)).status).toBe(409);
+  expect((await server.call("GET", wt)).body).toMatchObject({ reviewKey: "branch:feat", drafts: [], comments: [] });
+  await repo.git("switch", "-q", "main");
+  expect((await server.call("GET", wt)).body.drafts).toMatchObject([{ body: "de main" }]);
+  expect((await server.call("PUT", `${wt}/drafts`, { key: "k", body: "x", anchor: null }, { "x-review-key": "../../x" })).status).toBe(400);
+});

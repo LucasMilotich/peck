@@ -29,7 +29,8 @@ export function createServer(opts: { token: string; uiDir: string; version: stri
     if (!url.pathname.startsWith("/api/")) return serveStatic(opts.uiDir, req, res);
     if (!sameSecret(String(req.headers["x-review-token"] ?? ""), opts.token)) throw new HttpError(401, "Falta el token. Abrí la app con el comando review.");
     const body = await readBody(req);
-    const result = await api(req.method ?? "GET", url, body);
+    const key = req.headers["x-review-key"];
+    const result = await api(req.method ?? "GET", url, body, typeof key === "string" ? decode(key) : null);
     send(res, 200, "application/json", JSON.stringify(result ?? null));
   }
 
@@ -62,6 +63,14 @@ function checkOrigin(req: IncomingMessage): void {
   if (!hosts.includes(req.headers.host ?? "")) throw new HttpError(403, "Host no permitido.");
   const { origin } = req.headers;
   if (origin !== undefined && !hosts.some((h) => origin === `http://${h}`)) throw new HttpError(403, "Origen no permitido.");
+}
+
+function decode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new HttpError(400, "Encabezado inválido.");
+  }
 }
 
 function sameSecret(a: string, b: string): boolean {

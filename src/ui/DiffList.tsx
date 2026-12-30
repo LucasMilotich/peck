@@ -43,7 +43,7 @@ export function DiffList({ ref, wt, state, view, onActive }: Props) {
   const offsetOf = (el: Element) => el.getBoundingClientRect().top - scroller.current!.getBoundingClientRect().top;
 
   const recordAnchor = useCallback(() => {
-    if (jumping.current || !content.current || scroller.current!.clientHeight === 0) return;
+    if (jumping.current || !content.current || !scroller.current?.clientHeight) return;
     const top = [...content.current.children].find((el) => el.getBoundingClientRect().bottom - scroller.current!.getBoundingClientRect().top > 1);
     if (!top) return;
     const path = (top as HTMLElement).dataset.path!;
@@ -80,7 +80,7 @@ export function DiffList({ ref, wt, state, view, onActive }: Props) {
   useEffect(() => {
     recordAnchor();
     const resize = new ResizeObserver(() => {
-      if (scroller.current!.clientHeight === 0 || showTarget()) return; // hidden behind the overview
+      if (!scroller.current?.clientHeight || showTarget()) return; // hidden behind the overview
       const section = anchor.current && sectionOf(anchor.current.path);
       if (section) scroller.current!.scrollTop += offsetOf(section) - anchor.current!.offset;
       else recordAnchor();

@@ -106,7 +106,7 @@ test("a file untracked with rm --cached appears once, as modified", async () => 
   await repo.git("rm", "-q", "--cached", "a.ts");
   await repo.write("a.ts", numbered(21));
   expect(await files()).toMatchObject([{ path: "a.ts", status: "modified" }]);
-  expect((await open("a.ts")).hunks).toEqual([{ oldStart: 18, oldLines: 3, newStart: 18, newLines: 4 }]);
+  expect((await open("a.ts")).hunks).toEqual([{ oldStart: 20, oldLines: 0, newStart: 21, newLines: 1 }]);
 });
 
 test("a conflicted file appears once", async () => {
@@ -146,7 +146,7 @@ test.each(["con espacio ñ.ts", 'a"b.ts', "a\nb.ts", ":(top)x.ts", "-rf.ts", "[a
 test("user diff settings do not change the result", async () => {
   await repo.write("a.ts", numbered(20).replace("line 10\n", "changed\n"));
   const clean = await open("a.ts");
-  expect(clean.hunks).toEqual([{ oldStart: 7, oldLines: 7, newStart: 7, newLines: 7 }]);
+  expect(clean.hunks).toEqual([{ oldStart: 10, oldLines: 1, newStart: 10, newLines: 1 }]);
   for (const [k, v] of [["color.ui", "always"], ["diff.noprefix", "true"], ["diff.external", "/bin/false"], ["diff.context", "0"], ["diff.renames", "false"]] as const)
     await repo.git("config", k, v);
   expect(await open("a.ts")).toEqual(clean);
@@ -159,7 +159,7 @@ test("handles CRLF and a missing final newline", async () => {
   await repo.write("crlf.ts", "a\r\nb\r\nc");
   await repo.commit("crlf");
   await repo.write("crlf.ts", "a\r\nb\r\nc\r\nd");
-  expect((await open("crlf.ts")).hunks).toEqual([{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 4 }]);
+  expect((await open("crlf.ts")).hunks).toEqual([{ oldStart: 3, oldLines: 1, newStart: 3, newLines: 2 }]);
 });
 
 test("omits binary, large and submodule content", async () => {

@@ -1,0 +1,173 @@
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { Page } from "playwright";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { addProject } from "../../src/core/config";
+import { startBrowser } from "../helpers/browser";
+import { makeRepo, runGit, tempDir, type TestRepo } from "../helpers/repo";
+
+let tmp: string;
+let browser: Awaited<ReturnType<typeof startBrowser>>;
+let repo: TestRepo;
+const numbered = (n: number) => Array.from({ length: n }, (_, i) => `const line${i + 1} = "${i + 1}";`);
+const text = (lines: string[]) => lines.join("\n") + "\n";
+
+beforeAll(async () => {
+  tmp = await tempDir();
+  browser = await startBrowser(tmp);
+});
+afterAll(async () => {
+  await browser.close();
+  await rm(tmp, { recursive: true });
+});
+beforeEach(async () => {
+  repo = await makeRepo();
+  vi.stubEnv("LOCAL_REVIEW_HOME", join(repo.dir, "../home"));
+  await repo.write("a.ts", text(numbered(80)));
+  await repo.commit("first");
+  await addProject(repo.dir);
+});
+afterEach(async () => {
+  await browser.closePages();
+  vi.unstubAllEnvs();
+  await repo.cleanup();
+});
+
+const file = (page: Page, path: string) => page.locator(`section[data-path="${path}"]`);
+const waitText = (page: Page, value: string) => page.getByText(value, { exact: false }).first().waitFor();
+const topOf = async (page: Page, path: string) => (await file(page, path).boundingBox())!.y;
+
+test("shows projects, worktrees and every changed file with colors", async () => {
+  await repo.git("worktree", "add", "-q", "-b", "feat/login", "../linked");
+  await repo.write("a.ts", text(numbered(80).with(39, 'const changed = "x";')));
+  await repo.write("b.ts", "export const b = 1;\n");
+  const { page, requests } = await browser.open(repo.dir);
+  const nav = page.getByRole("navigation", { name: "Proyectos" });
+  await nav.getByText("feat/login").waitFor();
+  expect(await nav.getByRole("button", { name: /^main/ }).innerText()).toContain("2 archivos");
+  await file(page, "a.ts").getByText("changed").waitFor();
+  await file(page, "b.ts").getByText("export").waitFor();
+  expect(await file(page, "a.ts").locator("tr[data-type=del]").innerText()).toContain('const line40 = "40";');
+  expect(await file(page, "a.ts").locator("tr[data-type=add]").innerText()).toContain('const changed = "x";');
+  const colors = await file(page, "b.ts").locator("tr[data-type=add] span").evaluateAll((els) => els.map((e) => getComputedStyle(e).color));
+  expect(new Set(colors).size).toBeGreaterThan(1);
+  await nav.getByText("feat/login").click();
+  await waitText(page, "No hay cambios");
+  expect(requests.every((u) => u.startsWith("http://127.0.0.1:"))).toBe(true);
+  expect(page.url()).not.toContain("token");
+});
+
+test("split view, context and full file", async () => {
+  await repo.write("a.ts", text(numbered(80).with(39, "const changed = 1;")));
+  const { page } = await browser.open(repo.dir);
+  const a = file(page, "a.ts");
+  await a.getByText("changed").waitFor();
+  expect(await a.getByText('"30"').count()).toBe(0);
+  await a.getByRole("button", { name: "Mostrar 20 líneas hacia arriba" }).first().click();
+  await a.getByText('"30"').waitFor();
+  expect(await a.getByText('"5"').count()).toBe(0);
+  await a.getByRole("button", { name: "Archivo completo" }).click();
+  await a.getByText('"5"').waitFor();
+  await a.getByText('"80"').waitFor();
+  await page.getByRole("button", { name: "Lado a lado" }).click();
+  await a.locator("table[data-view=split]").waitFor();
+  await page.reload();
+  await file(page, "a.ts").locator("table[data-view=split]").waitFor();
+});
+
+test("collapses files, and starts with huge ones collapsed", async () => {
+  await repo.write("b.ts", "const small = 1;\n");
+  await repo.write("huge.ts", text(numbered(1501)));
+  const { page } = await browser.open(repo.dir);
+  await file(page, "b.ts").getByText("small").waitFor();
+  await file(page, "b.ts").getByRole("button", { name: "Colapsar b.ts" }).click();
+  expect(await file(page, "b.ts").getByText("small").count()).toBe(0);
+  const huge = file(page, "huge.ts");
+  expect(await huge.locator("tr").count()).toBe(0);
+  await huge.getByRole("button", { name: "Mostrar diff" }).click();
+  await huge.getByText('"1501"').waitFor();
+});
+
+test("loads only nearby files and jumps to the last one", async () => {
+  await Promise.all(Array.from({ length: 200 }, (_, i) => repo.write(`f/${String(i).padStart(3, "0")}.ts`, text(numbered(5)))));
+  const { page, requests } = await browser.open(repo.dir);
+  await file(page, "f/000.ts").getByText("line1").first().waitFor();
+  await page.waitForTimeout(500);
+  const loaded = () => requests.filter((u) => u.includes("/file?")).length;
+  expect(loaded()).toBeLessThanOrEqual(20);
+  const list = page.getByRole("navigation", { name: "Archivos cambiados" });
+  await list.getByRole("button", { name: /199\.ts/ }).click();
+  await file(page, "f/199.ts").getByText("line5").waitFor();
+  await page.waitForTimeout(300);
+  const box = (await file(page, "f/199.ts").boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(721);
+  expect(await list.locator("[aria-current=true]").innerText()).toContain("199.ts");
+  expect(loaded()).toBeLessThanOrEqual(40);
+  await list.getByRole("button", { name: /100\.ts/ }).click();
+  await file(page, "f/100.ts").getByText("line5").waitFor();
+  await page.waitForTimeout(300);
+  const header = (await page.locator(".diff-list").boundingBox())!.y;
+  expect(Math.abs((await topOf(page, "f/100.ts")) - header)).toBeLessThan(20);
+  await page.locator(".diff-list").hover();
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(() => list.locator("[aria-current=true]").innerText()).not.toContain("100.ts");
+});
+
+test("adds a project by path and explains mistakes", async () => {
+  const other = await makeRepo();
+  await runGit(other.dir, "commit", "-q", "--allow-empty", "-m", "x");
+  const { page } = await browser.open(null);
+  await page.getByRole("button", { name: "Agregar proyecto" }).click();
+  const input = page.getByLabel("Carpeta del repo");
+  await input.fill("/nope");
+  await input.press("Enter");
+  await waitText(page, "No existe la carpeta /nope");
+  await input.fill(other.dir);
+  await input.press("Enter");
+  await expect.poll(() => page.getByRole("navigation", { name: "Proyectos" }).getByRole("heading").count()).toBe(2);
+  await other.cleanup();
+});
+
+test("changing the base updates the files", async () => {
+  await repo.git("branch", "old");
+  await repo.write("later.ts", "1\n");
+  await repo.commit("later");
+  const { page } = await browser.open(repo.dir);
+  await waitText(page, "No hay cambios");
+  await page.getByLabel("Comparar contra").selectOption("old");
+  await file(page, "later.ts").waitFor();
+});
+
+test("code is shown as text, never as html", async () => {
+  await repo.write("x.html", `<img src=x onerror="document.title='pwned'">\n`);
+  const { page } = await browser.open(repo.dir);
+  await file(page, "x.html").getByText("onerror").waitFor();
+  expect(await page.locator("img").count()).toBe(0);
+  expect(await page.title()).not.toBe("pwned");
+});
+
+test("follows changes on disk without moving the file being read", async () => {
+  await repo.write("a.ts", text(numbered(80).with(39, "const changed = 1;")));
+  await repo.write("m.ts", text(numbered(60)));
+  await repo.write("z.ts", text(numbered(60)));
+  const { page } = await browser.open(repo.dir);
+  await page.getByRole("navigation", { name: "Archivos cambiados" }).getByRole("button", { name: /m\.ts/ }).click();
+  await file(page, "m.ts").getByText("line60").waitFor();
+  await page.waitForTimeout(300);
+  const before = await topOf(page, "m.ts");
+  await repo.write("a.ts", text([...numbered(80), ...numbered(30)]));
+  await expect.poll(() => file(page, "a.ts").locator("tr[data-type=add]").count(), { timeout: 5_000 }).toBe(30);
+  expect(Math.abs((await topOf(page, "m.ts")) - before)).toBeLessThan(2);
+  await repo.git("checkout", "a.ts");
+  await expect.poll(() => file(page, "a.ts").count(), { timeout: 5_000 }).toBe(0);
+  expect(await page.getByRole("navigation", { name: "Archivos cambiados" }).getByText("a.ts").count()).toBe(0);
+  expect(Math.abs((await topOf(page, "m.ts")) - before)).toBeLessThan(60);
+});
+
+test("without the token it explains how to open the app", async () => {
+  const { page, server } = await browser.open(null);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto("about:blank");
+  await page.goto(server.url);
+  await waitText(page, "Abrí la app con el comando");
+});

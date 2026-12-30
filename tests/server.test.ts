@@ -98,7 +98,7 @@ test("adds and removes projects", async () => {
 
 test("opens a file with highlighted tokens on both sides", async () => {
   const { body } = await server.call("GET", `${wt}/file?path=a.ts`);
-  expect(body.hunks).toEqual([{ oldStart: 1, oldLines: 2, newStart: 1, newLines: 2 }]);
+  expect(body.hunks).toEqual([{ oldStart: 2, oldLines: 1, newStart: 2, newLines: 1 }]);
   expect(body.oldTokens[1].map((t: string[]) => t[0]).join("")).toBe("const b = 2");
   expect(body.newTokens[1].map((t: string[]) => t[0]).join("")).toBe("const b = 3");
 });
@@ -176,6 +176,15 @@ test("the version changes exactly when something changed", async () => {
     expect(next, name).not.toBe(last);
     last = next;
   }
+});
+
+test("a comment does not change the version of the files", async () => {
+  const before = (await server.call("GET", wt)).body;
+  await server.call("PUT", `${wt}/drafts`, { key: "k", body: "b", anchor: null });
+  const after = (await server.call("GET", wt)).body;
+  expect(after.version).not.toBe(before.version);
+  expect(before.filesVersion).toMatch(/^[0-9a-f]{16}$/);
+  expect(after.filesVersion).toBe(before.filesVersion);
 });
 
 test("rejects oversized and malformed bodies", async () => {

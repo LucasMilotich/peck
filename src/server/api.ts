@@ -40,6 +40,8 @@ export interface ReviewState {
   comments: LocatedComment[];
   drafts: Draft[];
   version: string;
+  /** Like version, but ignores comments and drafts. */
+  filesVersion: string;
 }
 
 export interface OpenedFile extends FileContent {
@@ -96,7 +98,7 @@ export function createApi(appVersion: string) {
     if (wt.missing) return { ...summary, error: "La carpeta ya no existe." };
     try {
       const ctx = await openContext(repo, wt);
-      const files = await filesAt(ctx, await versionOf(ctx));
+      const files = await filesAt(ctx, (await versionOf(ctx)).filesVersion);
       const { comments } = ctx.review;
       return {
         ...summary,
@@ -126,15 +128,15 @@ export function createApi(appVersion: string) {
   }
 
   async function state(ctx: Context): Promise<ReviewState> {
-    const version = await versionOf(ctx); // taken first, so a later change is always noticed
-    const files = await filesAt(ctx, version);
+    const versions = await versionOf(ctx); // taken first, so a later change is always noticed
+    const files = await filesAt(ctx, versions.filesVersion);
     const [branches, comments] = await Promise.all([
       listBranches(ctx.wt),
       locateComments(ctx.wt, ctx.base, ctx.review.comments, files),
     ]);
     return {
       worktree: ctx.wt, base: ctx.base, chosenBase: ctx.review.base, baseError: ctx.baseError,
-      branches, files, comments, drafts: ctx.review.drafts, version,
+      branches, files, comments, drafts: ctx.review.drafts, ...versions,
     };
   }
 
@@ -142,8 +144,8 @@ export function createApi(appVersion: string) {
   async function openFile(ctx: Context, path: string): Promise<FileContent> {
     let files = listings.get(ctx.wt.id);
     if (files?.base.commit !== ctx.base.commit || !files.files.some((f) => f.path === path)) {
-      const version = await versionOf(ctx);
-      files = { version, base: ctx.base, files: await listFiles(ctx.wt, ctx.base) };
+      const { filesVersion } = await versionOf(ctx);
+      files = { version: filesVersion, base: ctx.base, files: await listFiles(ctx.wt, ctx.base) };
       listings.set(ctx.wt.id, files);
     }
     if (!files.files.some((f) => f.path === path)) throw new HttpError(404, `"${path}" ya no tiene cambios.`);
@@ -180,7 +182,7 @@ export function createApi(appVersion: string) {
       case "GET ":
         return state(ctx);
       case "GET version":
-        return { version: await versionOf(ctx) };
+        return { version: (await versionOf(ctx)).version };
       case "GET file":
         return openHighlighted(ctx, url.searchParams.get("path") ?? "");
       case "PUT base": {
@@ -243,7 +245,7 @@ function oneOf<const T extends string>(body: Fields, name: string, values: reado
 }
 
 /** Fingerprint of everything the screen shows. Cheap enough to ask for every second or two. */
-async function versionOf({ wt, store, base }: Context): Promise<string> {
+async function versionOf({ wt, store, base }: Context): Promise<{ version: string; filesVersion: string }> {
   const status = await gitText(wt.path, [
     "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty",
   ]);
@@ -251,7 +253,7 @@ async function versionOf({ wt, store, base }: Context): Promise<string> {
   const stamp = (path: string) => lstat(path).then((s) => `${s.mtimeMs}:${s.ctimeMs}:${s.size}`, () => "-");
   const stamps: string[] = [];
   for (let i = 0; i < paths.length; i += 64) stamps.push(...(await Promise.all(paths.slice(i, i + 64).map(stamp))));
-  const parts = [wt.head, reviewKey(wt), base.ref, base.commit, base.reason, status, ...stamps, await stamp(store.file)];
-  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+  const hash = (parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+  const filesVersion = hash([wt.head, wt.path, reviewKey(wt), base.ref, base.commit, base.reason, status, ...stamps]);
+  return { filesVersion, version: hash([filesVersion, await stamp(store.file)]) };
 }
-

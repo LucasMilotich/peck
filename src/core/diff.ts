@@ -24,6 +24,7 @@ export interface ChangedFile {
   oldSha: string | null;
 }
 
+/** A block of changed lines, without context. With zero lines, `start` is the line before the block. */
 export interface Hunk {
   oldStart: number;
   oldLines: number;
@@ -252,7 +253,7 @@ async function findHunks(wt: Worktree, file: ChangedFile, oldText: string | null
   if (oldCount === 0 && newCount === 0) return [];
   if (oldCount === 0) return [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: newCount }];
   if (newCount === 0) return [{ oldStart: 1, oldLines: oldCount, newStart: 0, newLines: 0 }];
-  const out = await gitText(wt.path, [...DIFF, "--text", "-U3", file.oldSha!, "--", file.path]);
+  const out = await gitText(wt.path, [...DIFF, "--text", "-U0", file.oldSha!, "--", file.path]);
   return [...out.matchAll(/(?:^|\n)@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/g)].map((m) => ({
     oldStart: Number(m[1]),
     oldLines: Number(m[2] ?? 1),

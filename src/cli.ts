@@ -1,8 +1,11 @@
 import { text } from "node:stream/consumers";
 import { parseArgs } from "node:util";
+import { addProject, getToken } from "./core/config";
 import { resolveBaseOrDefault } from "./core/diff";
+import { GitError } from "./core/git";
 import { locateComments, ReviewStore, type LocatedComment } from "./core/reviews";
-import { currentWorktree } from "./core/worktrees";
+import { currentWorktree, findRepo, type Worktree } from "./core/worktrees";
+import { ensureServer, openBrowser, serve, stopServer } from "./server/lifecycle";
 
 export interface Io {
   cwd: string;
@@ -12,6 +15,8 @@ export interface Io {
 }
 
 const HELP = `Uso:
+  review [--no-open]                Abre la app en el navegador (--no-open solo imprime la dirección)
+  review stop                       Apaga la app
   review comments [--json] [--all]  Muestra los comentarios abiertos de esta rama (--all suma los resueltos)
   review reply <id> <texto>         Responde un comentario ("-" lee el texto de stdin)
   review instructions               Imprime instrucciones para tu LLM (CLAUDE.md, AGENTS.md)
@@ -31,7 +36,17 @@ Dejo comentarios de review sobre los cambios de esta rama con \`review\`.
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
     const [command, ...args] = argv;
+    if (command === undefined || command === "--no-open") {
+      await openApp(argv, io);
+      return 0;
+    }
     switch (command) {
+      case "stop":
+        io.out((await stopServer()) ? "App apagada.\n" : "No estaba abierta.\n");
+        return 0;
+      case "__serve":
+        await serve();
+        return 0;
       case "comments":
         await comments(args, io);
         return 0;
@@ -47,12 +62,35 @@ export async function main(argv: string[], io: Io): Promise<number> {
         io.out(HELP);
         return 0;
       default:
-        throw new Error(`No conozco el comando "${command ?? ""}".\n\n${HELP}`);
+        throw new Error(`No conozco el comando "${command}".\n\n${HELP}`);
     }
   } catch (e) {
     io.err(`${(e as Error).message.trimEnd()}\n`);
     return 1;
   }
+}
+
+async function openApp(args: string[], io: Io): Promise<void> {
+  const { values } = parseArgs({ args, options: { "no-open": { type: "boolean" } } });
+  const params = new URLSearchParams({ token: await getToken() });
+  const worktree = await addCurrentProject(io.cwd);
+  if (worktree) params.set("wt", worktree.id);
+  const { port } = await ensureServer();
+  const url = `http://127.0.0.1:${port}/#${params}`;
+  io.out(`Review abierta en ${url}\n`);
+  if (!values["no-open"]) openBrowser(url);
+}
+
+/** Null when the folder is not in a repo, or is a bare repo without files of its own. */
+async function addCurrentProject(cwd: string): Promise<Worktree | null> {
+  try {
+    await findRepo(cwd);
+  } catch (e) {
+    if (e instanceof GitError && /not a git repository/.test(e.stderr)) return null;
+    throw e;
+  }
+  await addProject(cwd);
+  return currentWorktree(cwd).then((c) => c.worktree, () => null);
 }
 
 async function comments(args: string[], io: Io): Promise<void> {

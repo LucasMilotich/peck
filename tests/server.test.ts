@@ -50,7 +50,7 @@ test("rejects requests without the token or from other sites", async () => {
   expect((await raw("/api/health", { ...token, host: "evil.com" })).status).toBe(403);
   expect((await raw("/", { host: "evil.com" })).status).toBe(403);
   expect((await raw("/api/health", { ...token, origin: "http://evil.com" })).status).toBe(403);
-  expect(await raw("/api/health", { ...token, origin: server.url })).toEqual({ status: 200, text: '{"version":"test"}' });
+  expect(await raw("/api/health", { ...token, origin: server.url })).toEqual({ status: 200, text: JSON.stringify({ version: "test", pid: process.pid }) });
 });
 
 test("serves only the ui folder", async () => {

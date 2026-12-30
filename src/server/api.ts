@@ -212,7 +212,7 @@ export function createApi(appVersion: string) {
     const [, , root, id, ...rest] = url.pathname.split("/");
     switch (`${method} ${root}${id ? "/:id" : ""}`) {
       case "GET health":
-        return { version: appVersion };
+        return { version: appVersion, pid: process.pid };
       case "GET projects":
         return projects();
       case "POST projects":

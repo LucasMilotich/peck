@@ -45,11 +45,11 @@ export async function updateJson<T>(file: string, fallback: T, fn: (value: T) =>
 }
 
 /** Runs `fn` while holding `<file>.lock`. */
-export async function withLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
+export async function withLock<T>(file: string, fn: () => Promise<T>, timeoutMs = LOCK_TIMEOUT_MS): Promise<T> {
   let release: () => Promise<void>;
   try {
     await mkdir(dirname(file), { recursive: true });
-    release = await acquire(`${file}.lock`);
+    release = await acquire(`${file}.lock`, timeoutMs);
   } catch (e) {
     if (["EACCES", "EPERM", "EROFS"].includes(codeOf(e) ?? ""))
       throw new Error(`No hay permiso para escribir en ${dirname(file)}. Si esto corre en un sandbox, habilitá la escritura en esa carpeta.`);
@@ -74,8 +74,8 @@ async function writeSynced(file: string, content: string): Promise<void> {
   }
 }
 
-async function acquire(lock: string): Promise<() => Promise<void>> {
-  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+async function acquire(lock: string, timeoutMs: number): Promise<() => Promise<void>> {
+  const deadline = Date.now() + timeoutMs;
   // Linking a file that already holds the pid means nobody ever sees an empty lock.
   const own = tempName(lock);
   await writeSynced(own, String(process.pid));

@@ -87,6 +87,16 @@ export async function resolveBase(wt: Worktree, chosen: string | null): Promise<
   return { ref: null, commit: emptyTree.trim(), reason: "empty" };
 }
 
+/** Like resolveBase, but a chosen base that no longer exists falls back to the automatic one. */
+export async function resolveBaseOrDefault(wt: Worktree, chosen: string | null): Promise<{ base: Base; error: string | null }> {
+  try {
+    return { base: await resolveBase(wt, chosen), error: null };
+  } catch (e) {
+    if (chosen === null) throw e;
+    return { base: await resolveBase(wt, null), error: (e as Error).message };
+  }
+}
+
 export async function listBranches(wt: Worktree): Promise<string[]> {
   const out = await gitText(wt.path, ["for-each-ref", "--format=%(symref)%00%(refname:short)", "refs/heads", "refs/remotes"]);
   return out

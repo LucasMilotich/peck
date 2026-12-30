@@ -1,6 +1,6 @@
 import { text } from "node:stream/consumers";
 import { parseArgs } from "node:util";
-import { resolveBase } from "./core/diff";
+import { resolveBaseOrDefault } from "./core/diff";
 import { locateComments, ReviewStore, type LocatedComment } from "./core/reviews";
 import { currentWorktree } from "./core/worktrees";
 
@@ -60,7 +60,7 @@ async function comments(args: string[], io: Io): Promise<void> {
   const { repo, worktree } = await currentWorktree(io.cwd);
   const review = await new ReviewStore(repo, worktree).load();
   const wanted = review.comments.filter((c) => values.all || c.status === "open");
-  const located = wanted.length ? await locateComments(worktree, await resolveBase(worktree, review.base), wanted) : [];
+  const located = wanted.length ? await locateComments(worktree, (await resolveBaseOrDefault(worktree, review.base)).base, wanted) : [];
   if (values.json) io.out(JSON.stringify({ worktree: worktree.path, branch: worktree.branch, comments: located }, null, 2) + "\n");
   else if (located.length) io.out(located.map(formatComment).join("\n"));
   else io.out(values.all ? "No hay comentarios.\n" : "No hay comentarios abiertos.\n");

@@ -26,7 +26,7 @@ export class GitError extends Error {
 }
 
 export function git(cwd: string, args: string[], opts: { okCodes?: number[] } = {}): Promise<Buffer> {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_LITERAL_PATHSPECS: "1", LC_ALL: "C" };
   for (const name of STRIPPED) delete env[name];
   return new Promise((resolve, reject) => {
     execFile("git", args, { cwd, env, encoding: "buffer", maxBuffer: 512 * 1024 * 1024 }, (error, stdout, stderr) => {

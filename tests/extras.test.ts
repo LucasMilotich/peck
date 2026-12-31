@@ -129,3 +129,29 @@ test("the same name can be in both places", async () => {
   expect(brief((await listExtras("claude", project)).skills)).toEqual(["own:safe", "project:safe"]);
   expect(brief((await listExtras("claude", null)).skills)).toEqual(["own:safe"]);
 });
+
+test("folders of the project that link to themselves or to the outside do not hang it", { timeout: 5_000 }, async () => {
+  await put("code/repo/.claude/agents/real.md", md("real"));
+  for (const name of ["a", "b", "c"]) await symlink(".", join(project, ".claude/agents", name));
+  expect(brief((await listExtras("claude", project)).agents)).toEqual(["project:real"]);
+  await put("outside/secret.md", md("secret"));
+  await rm(join(project, ".claude/agents"), { recursive: true });
+  await symlink(join(dir, "outside"), join(project, ".claude/agents"));
+  expect((await listExtras("claude", project)).agents).toEqual([]);
+});
+
+test("the user's own agents can be links", async () => {
+  await put("dotfiles/agents/mine.md", md("mine"));
+  await mkdir(join(dir, ".claude/agents"), { recursive: true });
+  await symlink(join(dir, "dotfiles/agents"), join(dir, ".claude/agents/linked"));
+  await symlink(".", join(dir, ".claude/agents/loop"));
+  expect(brief((await listExtras("claude", null)).agents)).toEqual(["own:mine"]);
+});
+
+test("OpenCode: the first question goes alone, because it may be creating its database", async () => {
+  await fakeOpencode(dir, {});
+  await listExtras("opencode", null);
+  const queries = (await readFile(join(dir, "queries.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  const first = queries.find((q) => q.asked === "debug config");
+  for (const q of queries) if (q !== first) expect(q.start).toBeGreaterThanOrEqual(first.end);
+});

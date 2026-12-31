@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, open, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, join, sep } from "node:path";
+import { basename, delimiter, dirname, join, sep } from "node:path";
 import type { ToolId } from "../core/reviewers";
 import { claudeDir, excerpt, folders, locate, OPENCODE_ENV } from "./tools";
 
@@ -25,6 +25,8 @@ export interface Extras {
   agents: AgentExtra[] | null;
   skills: Extra[] | null;
   canPickSkills: boolean;
+  /** Files of skills that the tool would use but are not in the list, so they are always turned off. */
+  unlisted?: string[];
   /** Empty when the tool does not list them. */
   models: string[];
 }
@@ -34,6 +36,8 @@ export const NO_EXTRAS: Extras = { agents: null, skills: null, canPickSkills: fa
 type Origin = Extra["origin"];
 
 const MAX_FILE = 500_000;
+const MAX_FOLDERS = 5_000;
+const MAX_DEPTH = 8;
 const QUERY_TIMEOUT_MS = 20_000;
 export const MODEL_OPTIONS = ["temperature", "top_p", "variant", "steps", "maxSteps", "reasoningEffort"];
 
@@ -58,15 +62,20 @@ export async function listExtras(tool: ToolId, projectDir: string | null): Promi
         canPickSkills: true,
         models: [],
       };
-    case "codex":
+    case "codex": {
+      const own = await codexSkills([join(codexDir(), "skills"), shared()], "own", null);
+      const project = projectDir ? await codexSkills([".agents/skills", ".codex/skills"].map((d) => join(projectDir, d)), "project", projectDir) : null;
       return {
-        skills: [...(await own(join(codexDir(), "skills"), shared())), ...(await ofProject(".agents/skills", ".codex/skills"))],
+        skills: [...own.listed, ...(project?.listed ?? [])],
         agents: null, canPickSkills: true, models: [],
+        unlisted: [...own.unlisted, ...(project?.unlisted ?? [])],
       };
+    }
     case "gemini":
       return { skills: await own(join(homedir(), ".gemini/skills"), shared()), agents: null, canPickSkills: false, models: [] };
     case "opencode": {
-      const [config, skills, models] = await Promise.all([askOpencode("debug", "config"), askOpencode("debug", "skill"), askOpencode("models")]);
+      const config = await askOpencode("debug", "config"); // alone: the first time, it creates its database
+      const [skills, models] = await Promise.all([askOpencode("debug", "skill"), askOpencode("models")]);
       return {
         skills: [
           ...opencodeSkills(skills),
@@ -89,11 +98,50 @@ async function readSkills(dirs: string[], origin: Origin, inside: string | null)
   const found: Extra[] = [];
   for (const dir of dirs) {
     for (const folder of await names(dir)) {
-      const path = join(dir, folder, "SKILL.md");
-      const text = await readInside(path, inside);
-      if (text === null) continue;
-      const { fields } = parseHeader(text);
-      found.push({ name: fields.name || folder, description: fields.description ?? "", origin, text, path });
+      const skill = await readSkill(join(dir, folder, "SKILL.md"), origin, inside);
+      if (skill) found.push(skill);
+    }
+  }
+  return found;
+}
+
+async function readSkill(path: string, origin: Origin, inside: string | null): Promise<Extra | null> {
+  const text = await readInside(path, inside);
+  if (text === null) return null;
+  const { fields } = parseHeader(text);
+  return { name: fields.name || basename(dirname(path)), description: fields.description ?? "", origin, text, path };
+}
+
+/** Codex looks for skills at any depth and follows links: what it would find and cannot be shown has to be known too. */
+async function codexSkills(dirs: string[], origin: Origin, inside: string | null): Promise<{ listed: Extra[]; unlisted: string[] }> {
+  const listed: Extra[] = [];
+  const unlisted: string[] = [];
+  for (const dir of dirs) {
+    for (const path of await findFiles(dir, (name) => name === "SKILL.md", true)) {
+      const hidden = path.slice(dir.length).split(sep).some((part) => part.startsWith("."));
+      const skill = hidden ? null : await readSkill(path, origin, inside);
+      if (skill) listed.push(skill);
+      else unlisted.push(path);
+    }
+  }
+  return { listed, unlisted };
+}
+
+/** At any depth. Each folder is visited once, even if links lead to it again, and there is a limit: the project may be hostile. */
+async function findFiles(root: string, wanted: (name: string) => boolean, followLinks: boolean): Promise<string[]> {
+  const found: string[] = [];
+  const visited = new Set<string>();
+  const pending = [{ dir: root, depth: 0 }];
+  for (let next = pending.shift(); next && visited.size < MAX_FOLDERS; next = pending.shift()) {
+    const { dir, depth } = next;
+    const real = await realpath(dir).catch(() => null);
+    if (real === null || visited.has(real)) continue;
+    visited.add(real);
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const path = join(dir, entry.name);
+      if (wanted(entry.name)) found.push(path);
+      else if (depth < MAX_DEPTH && (entry.isDirectory() || (followLinks && entry.isSymbolicLink()))) pending.push({ dir: path, depth: depth + 1 });
     }
   }
   return found;
@@ -103,13 +151,12 @@ async function readSkills(dirs: string[], origin: Origin, inside: string | null)
 async function readAgents(dirs: string[], origin: Origin, inside: string | null, nameOfFile = false): Promise<AgentExtra[]> {
   const found: AgentExtra[] = [];
   for (const dir of dirs) {
-    const files = (await readdir(dir, { recursive: true }).catch(() => [])).filter((f) => f.endsWith(".md")).sort();
-    for (const file of files) {
-      const path = join(dir, file);
+    if (inside && !(await isInside(dir, inside))) continue;
+    for (const path of await findFiles(dir, (name) => name.endsWith(".md"), inside === null)) {
       const text = await readInside(path, inside);
       if (text === null) continue;
       const { fields, body } = parseHeader(text);
-      const own = nameOfFile ? file.slice(0, -3).split(sep).join("/") : fields.name || basename(file, ".md");
+      const own = nameOfFile ? path.slice(dir.length + 1, -3).split(sep).join("/") : fields.name || basename(path, ".md");
       found.push({
         name: own, description: fields.description ?? "", origin, text: body.trim(), path,
         model: fields.model && fields.model !== "inherit" ? fields.model : null,
@@ -122,10 +169,13 @@ async function readAgents(dirs: string[], origin: Origin, inside: string | null,
 
 const names = async (dir: string) => (await readdir(dir).catch(() => [])).filter((n) => !n.startsWith(".")).sort();
 
+const isInside = (path: string, folder: string) =>
+  Promise.all([realpath(path), realpath(folder)]).then(([p, f]) => p.startsWith(f + sep), () => false);
+
 /** Null if it cannot be read, or if it is not really inside `folder`. */
 async function readInside(path: string, folder: string | null): Promise<string | null> {
   try {
-    if (folder && !(await realpath(path)).startsWith((await realpath(folder)) + sep)) return null;
+    if (folder && !(await isInside(path, folder))) return null;
     const info = await stat(path);
     return info.isFile() && info.size <= MAX_FILE ? await readFile(path, "utf8") : null;
   } catch {

@@ -84,8 +84,8 @@ const COMMANDS: Record<Exclude<Reviewer["tool"], "local">, (job: Job) => Promise
 
   async codex({ reviewer, setup, extras, cwd }) {
     const args = ["exec", "--sandbox", "read-only", "-c", `projects={${JSON.stringify(cwd)}={trust_level="untrusted"}}`];
-    const off = (extras.skills ?? []).filter((s) => !setup.skills.includes(s));
-    const paths = new Set((await Promise.all(off.map(async ({ path }) => [path!, await realpath(path!).catch(() => path!)]))).flat());
+    const off = [...(extras.skills ?? []).filter((s) => !setup.skills.includes(s)).map((s) => s.path!), ...(extras.unlisted ?? [])];
+    const paths = new Set((await Promise.all(off.map(async (path) => [path, await realpath(path).catch(() => path)]))).flat());
     if (paths.size) args.push("-c", `skills.config=[${[...paths].map((p) => `{path=${JSON.stringify(p)},enabled=false}`).join(",")}]`);
     if (reviewer.model) args.push("--model", reviewer.model);
     return { args: [...args, "-"] };
@@ -128,11 +128,14 @@ const COMMANDS: Record<Exclude<Reviewer["tool"], "local">, (job: Job) => Promise
     };
     return {
       args: ["run", "--agent", AGENT, ...(reviewer.model ? ["-m", reviewer.model] : [])],
-      env: { ...OPENCODE_ENV, OPENCODE_DISABLE_EXTERNAL_SKILLS: "1", OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
+      env: { ...OPENCODE_ENV, OPENCODE_DISABLE_EXTERNAL_SKILLS: "1", OPENCODE_CONFIG_CONTENT: literal(config) },
       skills: skills.map((s) => s.name),
     };
   },
 };
+
+/** OpenCode replaces {file:…} and {env:…} before reading its settings: in the text of an agent, that would leak files and variables. */
+const literal = (config: unknown) => JSON.stringify(config).replace(/\{(?=(file|env):)/gi, "\\u007b");
 
 const folderOf = (skill: Extra) => basename(dirname(skill.path!));
 const turnedOff = (names: string[]) => Object.fromEntries(names.map((n) => [n, "off"]));

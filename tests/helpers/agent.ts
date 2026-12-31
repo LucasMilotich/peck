@@ -33,7 +33,9 @@ const answers = ${JSON.stringify({
   })};
 const asked = process.argv.slice(2).join(" ");
 if (asked in answers) {
-  fs.appendFileSync(${JSON.stringify(join(dir, "queries.jsonl"))}, JSON.stringify({ asked, cwd: process.cwd(), project: process.env.OPENCODE_DISABLE_PROJECT_CONFIG }) + "\\n");
+  const start = Date.now();
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  fs.appendFileSync(${JSON.stringify(join(dir, "queries.jsonl"))}, JSON.stringify({ asked, start, end: Date.now(), cwd: process.cwd(), project: process.env.OPENCODE_DISABLE_PROJECT_CONFIG }) + "\\n");
   ${setup.fails ? `console.error(${JSON.stringify(setup.fails)}); process.exit(1);` : ""}
   const text = answers[asked];
   fs.writeSync(1, fs.fstatSync(1).isFile() ? text : text.slice(0, 65536));

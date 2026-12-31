@@ -16,7 +16,7 @@ const launchedWith = readLaunchParams();
 /** Width of a minimized panel. */
 const STRIP = 36;
 /** The least that the diff and the AI review need, side by side. */
-const MIN_DIFF = 200;
+const MIN_DIFF = 360;
 const MIN_AI = 240;
 
 // The window of the app was asked to show another worktree.

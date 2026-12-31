@@ -148,17 +148,19 @@ test("remembers who was selected, and needs someone and something to review", as
   await expect.poll(() => panel(page).getByRole("button", { name: /^Review with/ }).isDisabled(), SLOW).toBe(true);
 });
 
-test("fits in a narrow window", async () => {
+test("the diff can be read in a narrow window", async () => {
   await fakeAgent(dir, "claude", "");
   const { page } = await browser.open(repo.dir);
   await toggle(page).click();
-  await page.setViewportSize({ width: 900, height: 720 });
   const diff = page.locator(".diff-list");
-  await expect.poll(async () => (await box(diff)).width, SLOW).toBeGreaterThanOrEqual(200);
-  const at = await box(panel(page));
-  expect(at.x + at.width).toBeLessThanOrEqual(900);
-  expect(at.y + at.height).toBeLessThanOrEqual(720);
-  expect((await box(diff)).height).toBeGreaterThan(150);
+  for (const width of [900, 1000, 1100]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect.poll(async () => (await box(diff)).width, SLOW).toBeGreaterThanOrEqual(360);
+    const at = await box(panel(page));
+    expect(at.x + at.width).toBeLessThanOrEqual(width);
+    expect(at.y + at.height).toBeLessThanOrEqual(720);
+    expect((await box(diff)).height).toBeGreaterThan(150);
+  }
 });
 
 const form = (page: Page) => panel(page).getByRole("form");

@@ -1,6 +1,6 @@
 # Panel de AI review con varios revisores: diseño
 
-Estado: pendiente de aprobación (2026-12-31).
+Estado: aprobado (2026-12-31).
 
 ## Intención
 
@@ -91,7 +91,7 @@ logre ejecutar algo en la máquina.
 | Claude Code | sí | sí |
 | OpenCode | sí | sí |
 | Codex | no: solo tiene subagentes | sí |
-| Gemini CLI | no: no se elige por corrida | sí |
+| Gemini CLI | no: no se elige por corrida | se ven, no se eligen |
 | Servidor local | no | no |
 
 El panel lo aclara en las herramientas que no los ofrecen.
@@ -112,27 +112,27 @@ El panel lo aclara en las herramientas que no los ofrecen.
 Ninguno puede editar. Claude Code y OpenCode tampoco ejecutan comandos. Codex sí
 puede ejecutarlos, dentro de su sandbox de solo lectura, como hoy.
 
-Probado el 2026-12-31:
+Probado el 2026-12-31 (OpenCode 1.19.6, Claude Code 2.1.358, Codex y Gemini CLI
+actuales):
 
-- **OpenCode 1.19.6:** restringir permisos en general NO alcanza: un agente con
-  `bash: allow` lo recupera. Repetir la restricción sobre ese agente sí lo
-  bloquea. Se lanza siempre con un agente explícito y restringido (`plan` si no
-  se eligió ninguno).
-- **OpenCode:** desactivar la configuración del proyecto saca sus agentes, pero
-  no los skills de `.claude/skills`. Por eso los skills van con lista permitida.
-- **Claude Code 2.1.358:** `--tools` limita incluso a un agente que pide `Bash`
-  y `bypassPermissions`.
-- **Codex:** `skills.config` permite apagar un skill para una corrida.
+- **OpenCode, agentes:** restringir los permisos no alcanza, ni en general ni
+  sobre el agente: uno con `"*": allow` y `bash: allow` conserva `bash`. Peck
+  define para cada corrida un agente propio con las instrucciones, el modelo y
+  las opciones del elegido, y sus propios permisos. Claude Code hace lo mismo.
+- **OpenCode, proyecto:** sin la configuración del proyecto no corren sus
+  plugins. Peck le pasa solo los skills y el agente elegidos.
+- **Claude Code:** `--tools` limita incluso a un agente con `bypassPermissions`.
+  `disableAllHooks` frena los hooks de un agente y `disableSkillShellExecution`
+  los comandos embebidos de un skill. Un skill del proyecto se carga en un
+  plugin temporal, sin el resto de la configuración del proyecto.
+- **Codex:** `skills.config` apaga skills por corrida, por nombre o por ruta.
+- **Gemini:** no encontramos cómo apagar skills por corrida sin tocar la
+  configuración del usuario. Se muestran los que tiene, sin elegir; los del
+  proyecto no se ofrecen.
 
-A comprobar antes de programar cada parte, con una prueba automática cuando se
-pueda. Si no se cumple, esa opción no se ofrece:
-
-- Claude Code: que los hooks y los comandos embebidos de skills y agentes no se
-  ejecuten.
-- Claude Code: cargar un skill o agente del proyecto sin cargar el resto de su
-  configuración, que puede traer comandos propios.
-- OpenCode: usar un agente del proyecto sin cargar sus plugins, que son código.
-- Gemini: apagar skills por corrida sin tocar la configuración del usuario.
+Los skills que vienen dentro de plugins de Claude Code no se listan ni se usan.
+Una rama sin worktree no ofrece skills ni agentes del proyecto: los archivos de
+la carpeta son de otra rama.
 
 Servidor local: `http` o `https`, API compatible con OpenAI
 (`/v1/chat/completions`), sin clave. La consulta sale del servidor de Peck. El

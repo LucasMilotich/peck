@@ -75,13 +75,13 @@ export function Thread({ comment: c }: { comment: LocatedComment }) {
       ) : (
         <div className="actions">
           {!resolved && !reply && c.messages.every((m) => m.author === "llm") && (
-            <button title="Tells your LLM that you agree, so it fixes this when it reads your comments" onClick={() => void act("POST", "/replies", { body: "Please fix this." })}>Ask to fix</button>
+            <button className="soft" title="Tells your LLM that you agree, so it fixes this when it reads your comments" onClick={() => void act("POST", "/replies", { body: "Please fix this." })}>Ask to fix</button>
           )}
           <button onClick={() => drafts.open(key, null)}>{reply ? "Keep writing" : "Reply"}</button>
           <button onClick={() => void act("PATCH", "", { status: resolved ? "open" : "resolved" }).then(() => setExpanded(false))}>
             {resolved ? "Reopen" : "Resolve"}
           </button>
-          <button className="quiet" onClick={() => confirm("Delete the comment and all its replies?") && void act("DELETE", "")}>Delete</button>
+          <button className="quiet delete" onClick={() => confirm("Delete the comment and all its replies?") && void act("DELETE", "")}>Delete</button>
           {resolved && <button className="quiet" onClick={() => setExpanded(false)}>Hide</button>}
         </div>
       )}
@@ -102,7 +102,10 @@ const reviewerColors = new Map<string, number>();
 /** Decides its color: the user, the LLM that writes the code, or one of the reviewers. */
 function whoOf({ author, by }: Message): string {
   if (author === "user") return "user";
-  if (!by) return "llm";
+  return by ? reviewerColor(by) : "llm";
+}
+
+export function reviewerColor(by: string): string {
   if (!reviewerColors.has(by)) reviewerColors.set(by, reviewerColors.size % 4);
   return `reviewer-${reviewerColors.get(by)}`;
 }
@@ -110,10 +113,12 @@ function whoOf({ author, by }: Message): string {
 function MessageView({ draftKey, message: m, isNew, onEdit }: MessageProps) {
   const { drafts } = useReview();
   const edit = useDrafts().find((d) => d.key === draftKey);
+  const name = m.author === "user" ? "You" : (m.by ?? "LLM");
   return (
     <article className="message-item" data-who={whoOf(m)}>
       <header>
-        <strong>{m.author === "user" ? "You" : (m.by ?? "LLM")}</strong>
+        <span className="avatar" data-initial={[...name][0]!.toUpperCase()} aria-hidden />
+        <strong>{name}</strong>
         <time dateTime={m.createdAt} className="note">{formatTime(m.createdAt)}{m.editedAt && " · edited"}</time>
         {isNew && <span className="tag new">New</span>}
         {m.author === "user" && !edit?.open && (

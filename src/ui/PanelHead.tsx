@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Icon } from "./Icon";
 
 interface Props {
   /** Name of the panel, as in "Projects". */
@@ -15,7 +16,7 @@ export function PanelHead({ name, collapsed, onToggle, children }: Props) {
     <div className="panel-head" data-collapsed={collapsed}>
       {!collapsed && children}
       <button className="quiet toggle" aria-expanded={!collapsed} aria-label={action} title={action} onClick={onToggle}>
-        {collapsed ? "»" : "«"}
+        <Icon name={collapsed ? "expand" : "minimize"} />
         {collapsed && <span className="strip-label">{name}</span>}
       </button>
     </div>

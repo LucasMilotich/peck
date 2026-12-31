@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChangedFile, FileStatus } from "../core/diff";
+import type { LocatedComment } from "../core/reviews";
+import { Icon } from "./Icon";
 import { PanelHead } from "./PanelHead";
 import { matches, Search } from "./Search";
 import { plural } from "./Sidebar";
@@ -14,13 +16,14 @@ const LETTER: Record<FileStatus, [string, string]> = {
 interface Props {
   files: ChangedFile[];
   viewed: string[];
+  comments: LocatedComment[];
   active: string | null;
   collapsed: boolean;
   onToggle(): void;
   onPick(path: string): void;
 }
 
-export function FileList({ files, viewed, active, collapsed, onToggle, onPick }: Props) {
+export function FileList({ files, viewed, comments, active, collapsed, onToggle, onPick }: Props) {
   const current = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     current.current?.scrollIntoView({ block: "nearest" });
@@ -28,6 +31,8 @@ export function FileList({ files, viewed, active, collapsed, onToggle, onPick }:
   const total = files.reduce((sum, f) => ({ add: sum.add + f.additions, del: sum.del + f.deletions }), { add: 0, del: 0 });
 
   const read = new Set(viewed);
+  const open = new Map<string, number>();
+  for (const c of comments) if (c.status === "open" && !c.outdated) open.set(c.path, (open.get(c.path) ?? 0) + 1);
   const [search, setSearch] = useState("");
   const shown = files.filter((f) => matches(search, `${f.path} ${f.oldPath ?? ""}`));
 
@@ -38,8 +43,9 @@ export function FileList({ files, viewed, active, collapsed, onToggle, onPick }:
       </PanelHead>
       {!collapsed && <div className="file-scroll">
       <p className="summary">
-        {plural(files.length, "file", "files")} <Stats add={total.add} del={total.del} />
         <span className="progress">{viewed.length} of {files.length} read</span>
+        <Stats add={total.add} del={total.del} />
+        <span className="meter" aria-hidden><span style={{ width: `${(100 * viewed.length) / Math.max(1, files.length)}%` }} /></span>
       </p>
       {shown.length === 0 && <p className="note no-match">No file matches.</p>}
       {shown.map((f) => {
@@ -52,7 +58,8 @@ export function FileList({ files, viewed, active, collapsed, onToggle, onPick }:
               {f.path.slice(slash)}
               {slash > 0 && <span className="dir">{f.path.slice(0, slash - 1)}</span>}
             </span>
-            {read.has(f.path) && <span className="check" role="img" aria-label="Read">✓</span>}
+            {open.has(f.path) && <span className="count" role="img" aria-label={plural(open.get(f.path)!, "open comment", "open comments")} title={plural(open.get(f.path)!, "open comment", "open comments")}><Icon name="comment" />{open.get(f.path)}</span>}
+            {read.has(f.path) && <span className="check" role="img" aria-label="Read"><Icon name="check" /></span>}
           </button>
         );
       })}

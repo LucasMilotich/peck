@@ -118,6 +118,9 @@ test("two reviewers work at the same time, and one can be stopped", async () => 
   await writeFile(join(dir, "go"), "");
   await reviewer(page, "Codex").getByText("1 comment").waitFor(SLOW);
   await reviewer(page, "Codex").getByText("Fine").waitFor();
+  await reviewer(page, "Codex").getByRole("button", { name: "Show details" }).click();
+  for (const name of ["See comments", "Clear result", "Hide details"]) // their text fits in one line
+    expect((await reviewer(page, "Codex").getByRole("button", { name }).boundingBox())!.height).toBeLessThan(35);
   await reviewer(page, "Codex").getByRole("button", { name: "See comments" }).click();
   await page.getByRole("tabpanel", { name: "Overview" }).getByText("why 2?").waitFor();
 });
@@ -254,6 +257,24 @@ test("sets up a reviewer of OpenCode with its model, agent and skills", async ()
   expect(args).toEqual(["run", "--agent", "peck-reviewer", "-m", "z/glm"]);
   expect(prompt).toContain("Use these skills for this review: safe, rules.");
   expect(env.OPENCODE_CONFIG_CONTENT).toContain("Be strict.");
+});
+
+test("many skills can be searched", async () => {
+  await fakeAgent(dir, "claude", "");
+  for (let i = 0; i < 12; i++) {
+    await mkdir(join(dir, `.claude/skills/skill-${i}`), { recursive: true });
+    await writeFile(join(dir, `.claude/skills/skill-${i}/SKILL.md`), `---\nname: skill-${i}\ndescription: ${i === 7 ? "Looks for holes" : "Other"}\n---\nx`);
+  }
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await add(page);
+  await skill(page, "skill-3").waitFor(SLOW);
+  await skill(page, "skill-3").getByRole("checkbox").check();
+  await form(page).getByRole("searchbox", { name: "Search skills" }).fill("holes");
+  await expect.poll(() => form(page).getByRole("checkbox").count()).toBe(1);
+  await form(page).getByRole("searchbox", { name: "Search skills" }).press("Enter"); // it does not save the form
+  await skill(page, "skill-7").getByRole("checkbox").check();
+  await form(page).getByText("2 chosen").waitFor();
 });
 
 test("says what each tool does not let you choose", async () => {

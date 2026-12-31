@@ -343,6 +343,19 @@ test("filters the file list by name or path, and Enter goes to the first match",
   expect(await shown()).toHaveLength(3);
 });
 
+test("everything in the bars can be reached in a small window", async () => {
+  await repo.write("b.ts", "const b = 1;\n");
+  const { page } = await browser.open(repo.dir);
+  await file(page, "b.ts").waitFor();
+  await page.setViewportSize({ width: 760, height: 600 });
+  for (const target of [page.getByRole("button", { name: /^AI review/ }), page.getByRole("button", { name: "Side by side" }), page.getByLabel("Compare against"), page.getByRole("tab", { name: /Overview/ })]) {
+    const box = (await target.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(760);
+  }
+  await page.getByRole("tab", { name: /Overview/ }).click();
+  expect(await page.getByRole("button", { name: "Side by side" }).count()).toBe(0); // there is no diff there
+});
+
 test("panels can be minimized and stay that way", async () => {
   await repo.write("b.ts", "const b = 1;\n");
   const { page } = await browser.open(repo.dir);

@@ -5,9 +5,11 @@ import type { AiReview, AiStep } from "../server/ai-review";
 import type { ReviewerList, ReviewState } from "../server/api";
 import { call, messageOf, usePolling } from "./api";
 import { useReview } from "./drafts";
+import { Icon } from "./Icon";
 import { Resizer } from "./Resizer";
 import { chosenOf, ExtrasPicker, ReviewerForm, useExtras, type Chosen } from "./ReviewerForm";
 import { plural } from "./Sidebar";
+import { reviewerColor } from "./Thread";
 
 /** Reviews that ended while the panel was open, or that were seen later. */
 const seen = new Set<string>();
@@ -129,9 +131,9 @@ export function AiPanel({ state, prefs, side, room, focus, onFocus, onPrefs, onS
         <header>
           <h2>AI review</h2>
           {side === prefs.aiSide && (
-            <button className="quiet" aria-label={move} title={move} onClick={() => onPrefs({ aiSide: right ? "bottom" : "right" })}>{right ? "⬓" : "◨"}</button>
+            <button className="quiet" aria-label={move} title={move} onClick={() => onPrefs({ aiSide: right ? "bottom" : "right" })}><Icon name={right ? "dockBottom" : "dockRight"} /></button>
           )}
-          <button className="quiet" aria-label="Close AI review" title="Close AI review" onClick={() => onPrefs({ aiOpen: false })}>×</button>
+          <button className="quiet" aria-label="Close AI review" title="Close AI review" onClick={() => onPrefs({ aiOpen: false })}><Icon name="close" /></button>
         </header>
         {editing && list ? (
           <ReviewerForm
@@ -153,7 +155,7 @@ export function AiPanel({ state, prefs, side, room, focus, onFocus, onPrefs, onS
               <ReviewerRow key={r.id} reviewer={r} tools={list.tools} run={runOf(r.id)} projectId={state.projectId} hasFolder={state.worktree.kind === "worktree"} onSelect={(selected) => change(r.id, { selected })} onChoose={({ own, project }) => change(r.id, { own, project: { [state.projectId]: project } })} onClear={() => void clear(r.id)} onSee={onSee} onEdit={() => setEditing(r)} signingIn={signingIn.includes(r.tool)} onSignIn={() => void signIn(r.tool)} onCancelSignIn={() => cancelSignIn(r.tool)} />
             ))}
           </ul>
-          {list && <button className="quiet add-reviewer" onClick={() => setEditing("new")}>+ Add reviewer</button>}
+          {list && <button className="quiet add-reviewer" onClick={() => setEditing("new")}><Icon name="plus" />Add reviewer</button>}
           </div>
           <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
             <label>
@@ -206,14 +208,15 @@ function ReviewerRow({ reviewer, tools, run, projectId, hasFolder, onSelect, onC
       <div className="reviewer-head">
         <label>
           <input type="checkbox" checked={reviewer.selected && !reviewer.problem} disabled={reviewer.problem !== null} onChange={(e) => onSelect(e.target.checked)} />
+          <span className="dot" data-who={reviewerColor(reviewer.name)} aria-hidden />
           <span className="reviewer-name">{reviewer.name}</span>
         </label>
         <span className="note about" title={about}>{about}</span>
-        <button className="quiet" aria-label={`Edit ${reviewer.name}`} title="Edit" onClick={onEdit}>✎</button>
+        <button className="quiet" aria-label={`Edit ${reviewer.name}`} title="Edit" onClick={onEdit}><Icon name="pencil" /></button>
       </div>
       {reviewer.problem && <p className="note">{reviewer.problem}</p>}
       {choices && (
-        <button className="quiet choices" aria-expanded={choosing} title="Choose its agent and skills" onClick={() => setChoosing(!choosing)}>{summary}</button>
+        <button className="quiet choices" aria-expanded={choosing} title="Choose its agent and skills" onClick={() => setChoosing(!choosing)}><Icon name={choosing ? "down" : "right"} />{summary}</button>
       )}
       {choices && choosing && <Choices tool={reviewer.tool} toolName={tool!} hasFolder={hasFolder} chosen={chosen} onChange={onChoose} />}
       {run && (

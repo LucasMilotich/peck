@@ -5,6 +5,7 @@ import type { Worktree } from "../core/worktrees";
 import type { ProjectSummary, WorktreeSummary } from "../server/api";
 import type { PickedFolder } from "../server/folder-picker";
 import { call, messageOf } from "./api";
+import { Icon } from "./Icon";
 import { PanelHead } from "./PanelHead";
 import { matches, Search } from "./Search";
 
@@ -62,9 +63,9 @@ export function Sidebar({ projects, selected, collapsed, onToggle, onSelect, onC
           <section key={p.id}>
             <div className="project">
               <h2 title={p.commonDir}>{p.name}</h2>
-              <button className="quiet reveal" aria-label={`Remove ${p.name}`} title="Remove from the list" onClick={() => void remove(p)}>×</button>
+              <button className="quiet reveal" aria-label={`Remove ${p.name}`} title="Remove from the list" onClick={() => void remove(p)}><Icon name="close" /></button>
               {p.available && (
-                <button className="quiet plus-button" aria-label={`Add branch or worktree to ${p.name}`} title="Add branch or worktree" onClick={() => setAdding(p.id)}>+</button>
+                <button className="quiet plus-button" aria-label={`Add branch or worktree to ${p.name}`} title="Add branch or worktree" onClick={() => setAdding(p.id)}><Icon name="plus" /></button>
               )}
             </div>
             {p.error && <p className="note">{p.error}</p>}
@@ -82,7 +83,7 @@ export function Sidebar({ projects, selected, collapsed, onToggle, onSelect, onC
                   {w.unread > 0 && <span className="unread">{plural(w.unread, "new reply", "new replies")}</span>}
                 </button>
                 {w.kind === "branch" && (
-                  <button className="quiet reveal" aria-label={`Remove ${w.branch} from the list`} title="Remove from the list. The branch is not deleted." onClick={() => void hideBranch(p, w)}>×</button>
+                  <button className="quiet reveal" aria-label={`Remove ${w.branch} from the list`} title="Remove from the list. The branch is not deleted." onClick={() => void hideBranch(p, w)}><Icon name="close" /></button>
                 )}
               </div>
             ))}
@@ -156,7 +157,7 @@ function AddProject({ onAdded }: { onAdded(): Promise<void> }) {
   if (!open)
     return (
       <button className="add" disabled={picking} onClick={() => void pick()}>
-        {picking ? "Choosing folder…" : "Add project"}
+        <Icon name="plus" />{picking ? "Choosing folder…" : "Add project"}
       </button>
     );
   const submit = (e: FormEvent) => {

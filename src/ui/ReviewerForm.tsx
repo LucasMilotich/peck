@@ -4,6 +4,7 @@ import type { ReviewerList } from "../server/api";
 import type { Extra, Extras } from "../server/extras";
 import type { LocalServer } from "../server/local-llm";
 import { call, messageOf } from "./api";
+import { matches, Search } from "./Search";
 import { useReview } from "./drafts";
 
 const NONE: Choice = { agent: null, skills: [] };
@@ -314,7 +315,11 @@ function AgentPicker({ toolName, extras, chosen, onChange }: PickerProps) {
   );
 }
 
+/** From this many on, the skills can be searched. */
+const MANY = 8;
+
 function SkillPicker({ toolName, extras, chosen, onChange }: PickerProps) {
+  const [search, setSearch] = useState("");
   const skills = extras.skills ?? [];
   const lost = (["own", "project"] as const).flatMap((origin) =>
     chosen[origin].skills.filter((name) => !skills.some((s) => s.origin === origin && s.name === name)).map((name) => ({ name, origin })),
@@ -323,6 +328,7 @@ function SkillPicker({ toolName, extras, chosen, onChange }: PickerProps) {
     const others = chosen[origin].skills.filter((s) => s !== name);
     onChange({ ...chosen, [origin]: { ...chosen[origin], skills: on ? [...others, name] : others } });
   };
+  const picked = chosen.own.skills.length + chosen.project.skills.length;
   const box = (origin: Origin, name: string) =>
     extras.canPickSkills && <input type="checkbox" checked={chosen[origin].skills.includes(name)} onChange={(e) => toggle(origin, name, e.target.checked)} />;
   return (
@@ -330,6 +336,12 @@ function SkillPicker({ toolName, extras, chosen, onChange }: PickerProps) {
       <legend>Skills</legend>
       {!extras.canPickSkills && <p className="note">{toolName} decides which ones to use.</p>}
       {skills.length + lost.length === 0 && <p className="note">{toolName} has none.</p>}
+      {skills.length > MANY && (
+        <div className="skill-search">
+          <Search label="Search skills" value={search} onChange={setSearch} />
+          {picked > 0 && <span className="note">{picked} chosen</span>}
+        </div>
+      )}
       <ul>
         {extras.canPickSkills && lost.map(({ name, origin }) => (
           <li key={`lost:${origin}:${name}`} className="skill">
@@ -337,7 +349,7 @@ function SkillPicker({ toolName, extras, chosen, onChange }: PickerProps) {
             <span className="tag changed">not found</span>
           </li>
         ))}
-        {skills.map((s) => <SkillRow key={s.path ?? `${s.origin}:${s.name}`} skill={s} box={box(s.origin, s.name)} />)}
+        {skills.filter((s) => matches(search, `${s.name} ${s.description}`)).map((s) => <SkillRow key={s.path ?? `${s.origin}:${s.name}`} skill={s} box={box(s.origin, s.name)} />)}
       </ul>
     </fieldset>
   );

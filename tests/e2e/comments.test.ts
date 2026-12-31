@@ -105,6 +105,15 @@ test("comments on a deleted line", async () => {
   expect((await saved())[0]!.anchor).toMatchObject({ side: "old", code: ['const line40 = "40";'] });
 });
 
+test("the list of files says where the open comments are", async () => {
+  const { page } = await browser.open(repo.dir);
+  await comment(page, 40, "why?");
+  const list = page.getByRole("navigation", { name: "Changed files" });
+  await list.getByRole("button", { name: /a\.ts/ }).getByLabel("1 open comment").waitFor();
+  await files(page).locator("[data-thread]").getByRole("button", { name: "Resolve" }).click();
+  await expect.poll(() => list.getByLabel("1 open comment").count()).toBe(0);
+});
+
 test("edits, replies, resolves, reopens and deletes", async () => {
   const { page } = await browser.open(repo.dir);
   await comment(page, 40, "orignal");

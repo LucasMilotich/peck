@@ -6,6 +6,7 @@ import type { OpenedFile } from "../server/api";
 import { call, messageOf } from "./api";
 import { Diff } from "./Diff";
 import { ReviewContext } from "./drafts";
+import { Icon } from "./Icon";
 import { Stats } from "./FileList";
 import type { Reveal } from "./rows";
 import { plural } from "./Sidebar";
@@ -101,7 +102,7 @@ export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, vi
     <section className="file" ref={ref} data-path={file.path} aria-label={file.path}>
       <header>
         <button className="quiet chevron" aria-expanded={!collapsed} aria-label={`${collapsed ? "Expand" : "Collapse"} ${file.path}`} onClick={toggle}>
-          {collapsed ? "▸" : "▾"}
+          <Icon name={collapsed ? "right" : "down"} />
         </button>
         <h3>{file.oldPath && <><span className="old-path">{file.oldPath}</span> → </>}{file.path}</h3>
         {open > 0 && <span className="tag">{plural(open, "comment", "comments")}</span>}

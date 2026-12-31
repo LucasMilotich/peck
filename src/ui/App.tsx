@@ -8,6 +8,7 @@ import { ApiError, call, messageOf, readLaunchParams, rememberWorktree, usePolli
 import { DiffList, type DiffListHandle } from "./DiffList";
 import { DraftStore, ReviewContext } from "./drafts";
 import { FileList } from "./FileList";
+import { Icon } from "./Icon";
 import { Overview } from "./Overview";
 import { Resizer } from "./Resizer";
 import { branchName, Sidebar } from "./Sidebar";
@@ -187,29 +188,33 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
           )}
         </div>
         {state.worktree.kind === "worktree" && (
-          <button title="Open a terminal in this folder" onClick={() => void call("POST", `/wt/${wt}/terminal`).catch((e) => alert(messageOf(e)))}>Terminal</button>
+          <button title="Open a terminal in this folder" onClick={() => void call("POST", `/wt/${wt}/terminal`).catch((e) => alert(messageOf(e)))}><Icon name="terminal" />Terminal</button>
         )}
         <button className="ai-toggle" aria-expanded={prefs.aiOpen} title="Ask one or more AIs to review these changes" onClick={() => onPrefs({ aiOpen: !prefs.aiOpen })}>
-          AI review{!prefs.aiOpen && aiStatus(state.ai)}
+          <Icon name="sparkle" />AI review{!prefs.aiOpen && aiStatus(state.ai)}
         </button>
-        <div className="segmented" role="tablist" aria-label="Review sections">
-          <button role="tab" aria-selected={tab === "files"} onClick={() => setTab("files")}>Files ({state.files.length})</button>
+      </header>
+      <div className="toolbar">
+      <div className="toolbar-row">
+        <div className="tabs" role="tablist" aria-label="Review sections">
+          <button role="tab" aria-selected={tab === "files"} onClick={() => setTab("files")}>Files <span className="count">{state.files.length}</span></button>
           <button role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")}>
-            Overview{open > 0 && ` (${open} open)`}
+            Overview{open > 0 && <> <span className="count">{open} open</span></>}
           </button>
         </div>
         <label className="base">
-          Compare against
-          <select value={state.baseError ? "" : (state.chosenBase ?? "")} onChange={(e) => void changeBase(e.target.value || null)}>
+          <span className="base-label">Compare against</span>
+          <select title="What your changes are compared against" value={state.baseError ? "" : (state.chosenBase ?? "")} onChange={(e) => void changeBase(e.target.value || null)}>
             <option value="">Automatic{automatic && ` (${automatic})`}</option>
             {state.branches.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
         </label>
-        <div className="segmented" role="group" aria-label="Diff view">
+        {tab === "files" && <div className="segmented" role="group" aria-label="Diff view">
           <button aria-pressed={view === "unified"} onClick={() => onPrefs({ view: "unified" })}>Unified</button>
           <button aria-pressed={view === "split"} onClick={() => onPrefs({ view: "split" })}>Side by side</button>
-        </div>
-      </header>
+        </div>}
+      </div>
+      </div>
       {(error ?? state.baseError) && (
         <p className="banner" role="alert">{error ?? `${state.baseError} Using the automatic one.`}</p>
       )}
@@ -225,6 +230,7 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
             <FileList
               files={state.files}
               viewed={state.viewed}
+              comments={state.comments}
               active={active}
               collapsed={prefs.filesCollapsed}
               onToggle={() => onPrefs({ filesCollapsed: !prefs.filesCollapsed })}

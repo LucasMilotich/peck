@@ -17,7 +17,10 @@ export function Search({ label, value, onChange, onEnter }: Props) {
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === "Escape") onChange("");
-        else if (e.key === "Enter") onEnter?.();
+        else if (e.key === "Enter") {
+          e.preventDefault(); // it can be inside a form
+          onEnter?.();
+        }
       }}
     />
   );

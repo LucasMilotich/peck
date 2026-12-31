@@ -96,11 +96,22 @@ interface MessageProps {
   onEdit(body: string): Promise<boolean>;
 }
 
+/** The color of each reviewer, in the order they are seen: with four or fewer, all are different. */
+const reviewerColors = new Map<string, number>();
+
+/** Decides its color: the user, the LLM that writes the code, or one of the reviewers. */
+function whoOf({ author, by }: Message): string {
+  if (author === "user") return "user";
+  if (!by) return "llm";
+  if (!reviewerColors.has(by)) reviewerColors.set(by, reviewerColors.size % 4);
+  return `reviewer-${reviewerColors.get(by)}`;
+}
+
 function MessageView({ draftKey, message: m, isNew, onEdit }: MessageProps) {
   const { drafts } = useReview();
   const edit = useDrafts().find((d) => d.key === draftKey);
   return (
-    <article className="message-item" data-author={m.author}>
+    <article className="message-item" data-who={whoOf(m)}>
       <header>
         <strong>{m.author === "user" ? "You" : (m.by ?? "LLM")}</strong>
         <time dateTime={m.createdAt} className="note">{formatTime(m.createdAt)}{m.editedAt && " · edited"}</time>

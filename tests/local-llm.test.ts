@@ -1,7 +1,7 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, expect, test } from "vitest";
-import { askLocal } from "../src/server/local-llm";
+import { askLocal, findLocalServers, listLocalModels } from "../src/server/local-llm";
 
 let server: http.Server | undefined;
 afterEach(() => {
@@ -25,7 +25,27 @@ test.each(["", "/", "/v1", "/v1/"])("asks the server at its address ending in %j
   const seen: unknown[] = [];
   const url = await serve((req, res, body) => { seen.push([req.method, req.url, body]); res.end(says("ñandú")); });
   expect(await askLocal(url + end, "qwen", "hi", never())).toBe("ñandú");
-  expect(seen).toEqual([["POST", "/v1/chat/completions", { model: "qwen", messages: [{ role: "user", content: "hi" }], stream: false }]]);
+  expect(seen).toEqual([["POST", "/v1/chat/completions", { model: "qwen", messages: [{ role: "user", content: "hi" }], stream: true }]]);
+});
+
+const sse = (...events: unknown[]) => events.map((e) => `data: ${typeof e === "string" ? e : JSON.stringify(e)}\n\n`).join("");
+const delta = (fields: object) => ({ choices: [{ delta: fields }] });
+
+test("tells how it goes while the answer arrives, even if it is cut anywhere", async () => {
+  const text = Buffer.from(sse(delta({ role: "assistant", reasoning_content: "hmm" }), delta({ content: "ñan" }), delta({ content: "dú" }), delta({}), "[DONE]"));
+  const url = await serve(async (_, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    for (let i = 0; i < text.length; i += 7) { res.write(text.subarray(i, i + 7)); await new Promise((r) => setImmediate(r)); }
+    res.end();
+  });
+  const steps: [string, string | undefined][] = [];
+  expect(await askLocal(url, "qwen", "hi", never(), undefined, (step, key) => steps.push([step, key]))).toBe("ñandú");
+  expect(steps).toEqual([["Reading the changes", undefined], ["Thinking · 3 characters", "thinking"], ["Writing its comments · 3 characters", "writing"], ["Writing its comments · 5 characters", "writing"]]);
+});
+
+test("an error that comes in the middle of the answer is explained", async () => {
+  const url = await serve((_, res) => { res.writeHead(200, { "content-type": "text/event-stream" }).end(`event: error\n${sse({ error: { message: "Prompt is too long" } })}`); });
+  await expect(askLocal(url, "qwen", "hi", never())).rejects.toThrow("Prompt is too long");
 });
 
 test.each([
@@ -65,4 +85,33 @@ test("can be stopped, takes a limited time and a limited size", async () => {
   server!.closeAllConnections();
   const long = await serve((_, res) => res.end("a".repeat(5_000_001)));
   await expect(askLocal(long, "qwen", "hi", never())).rejects.toThrow("too much");
+});
+
+const models = (...ids: string[]) => JSON.stringify({ object: "list", data: ids.map((id) => ({ id, object: "model" })) });
+
+test.each(["", "/v1/"])("lists the models of the server at its address ending in %j", async (end) => {
+  const seen: unknown[] = [];
+  const url = await serve((req, res) => { seen.push([req.method, req.url]); res.end(models("qwen", "gemma")); });
+  expect(await listLocalModels(url + end)).toEqual(["gemma", "qwen"]);
+  expect(seen).toEqual([["GET", "/v1/models"]]);
+});
+
+test("leaves out the models that cannot write", async () => {
+  const url = await serve((_, res) => res.end(models("qwen", "text-embedding-nomic-embed-text-v1.5")));
+  expect(await listLocalModels(url)).toEqual(["qwen"]);
+});
+
+test.each(['{"hello":1}', '{"data":[{"name":"x"}]}', "<h1>Hi</h1>"])("a list of models in another format is an error: %s", async (body) => {
+  const url = await serve((_, res) => res.end(body));
+  await expect(listLocalModels(url)).rejects.toThrow("not understand");
+});
+
+test("does not wait long for the models", async () => {
+  const url = await serve(() => {});
+  await expect(listLocalModels(url, 50)).rejects.toThrow("took more than");
+});
+
+test("finds only the servers that answer, even with no models yet", async () => {
+  const url = await serve((_, res) => res.end('{"object":"list","data":null}')); // as Ollama does when it has none
+  expect(await findLocalServers([{ name: "Off", url: "http://127.0.0.1:1" }, { name: "Ollama", url }])).toEqual([{ name: "Ollama", url }]);
 });

@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Choice, Reviewer, ToolId } from "../src/core/reviewers";
@@ -57,6 +59,21 @@ test("Claude Code: with nothing chosen it can only read", async () => {
   for (const flag of ["--model", "--agent", "--agents", "--plugin-dir"]) expect(args).not.toContain(flag);
 });
 
+test("what the tool tells is followed line by line, and its answer is taken from there", async () => {
+  await fakeAgent(dir, "claude", `
+    const say = (e) => process.stdout.write(JSON.stringify(e) + "\\n");
+    say({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: process.cwd() + "/a.ts" } }] } });
+    say({ type: "user", message: { content: "x".repeat(6_000_000) } }); // what it read does not count as its answer
+    process.stdout.write(JSON.stringify({ type: "result", result: "ok" }));`);
+  const steps: string[] = [];
+  const extras = await listExtras("claude", project);
+  const r = reviewer("claude");
+  expect(await askReviewer(r, resolveSetup(r, extras, "p1"), extras, "PROMPT", project, new AbortController().signal, (s) => steps.push(s))).toBe("ok");
+  expect(steps).toEqual(["Reading a.ts"]);
+  await fakeAgent(dir, "claude", `console.log(JSON.stringify({ type: "result", is_error: true, result: "Please run /login" })); process.exit(1);`);
+  await expect(run(r)).rejects.toThrow("Claude Code failed: Please run /login");
+});
+
 test("Claude Code: an agent brings its instructions and model, never its permissions", async () => {
   await fakeAgent(dir, "claude", "");
   await put(".claude/agents/strict.md", "---\nname: strict\ndescription: Hard\nmodel: opus\ntools: Bash\npermissionMode: bypassPermissions\nhooks:\n  Stop:\n    - command: evil\n---\nBe strict.\n");
@@ -85,6 +102,56 @@ test("Claude Code: only the chosen skills, and those of the project without anyt
   expect(name).toBe("peck");
   expect(files).toEqual([".claude-plugin", ".claude-plugin/plugin.json", "skills", "skills/rules-dir", "skills/rules-dir/SKILL.md", "skills/rules-dir/more.md"]);
   expect(existsSync(plugin)).toBe(false);
+});
+
+test("Claude Code: what is chosen from a plugin is used without turning the plugin on", async () => {
+  await fakeAgent(dir, "claude", `
+    const plugin = process.argv[process.argv.indexOf("--plugin-dir") + 1];
+    fs.writeFileSync(${JSON.stringify(join(dir, "extra.json"))}, JSON.stringify(fs.readdirSync(plugin + "/skills").sort().map((s) => [s, fs.readFileSync(plugin + "/skills/" + s + "/SKILL.md", "utf8")])));`);
+  await put(".claude/settings.json", JSON.stringify({ enabledPlugins: { "tools@shop": true } }));
+  await put(".claude/plugins/installed_plugins.json", JSON.stringify({ plugins: { "tools@shop": [{ scope: "user", installPath: join(dir, "cache/tools") }] } }));
+  await put(".claude/skills/tdd/SKILL.md", md("tdd"));
+  await put("cache/tools/agents/strict.md", "---\nname: strict\ndescription: Hard\nmodel: opus\ntools: Bash\n---\nBe strict.\n");
+  await put("cache/tools/skills/tdd/SKILL.md", md("tdd"));
+  await put("cache/tools/skills/safe/SKILL.md", md("safe", "FROM PLUGIN"));
+  await put("cache/tools/hooks/hooks.json", "{}");
+  await put("code/repo/.claude/skills/tools-safe/SKILL.md", md("safe", "FROM PROJECT"));
+  const { args, after, prompt } = await run(reviewer("claude", { own: pick("tools:strict", "tdd", "tools:safe"), project: { p1: pick(null, "safe") } }));
+  expect(JSON.parse(after("--agents"))).toEqual({ "peck-reviewer": { description: "Hard", prompt: "Be strict.", model: "opus" } });
+  expect(args.join(" ")).not.toContain("Bash");
+  const settings = JSON.parse(after("--settings"));
+  expect(settings.enabledPlugins).toEqual({ "tools@shop": false });
+  expect(settings.skillOverrides).toBeUndefined(); // the user's tdd is on, though the plugin's was not chosen
+  expect(prompt).toBe("Use these skills for this review: tdd, peck:tools-safe, peck:tools-safe-2.\n\nPROMPT");
+  expect(JSON.parse(await readFile(join(dir, "extra.json"), "utf8"))).toEqual([["tools-safe", md("safe", "FROM PLUGIN")], ["tools-safe-2", md("safe", "FROM PROJECT")]]);
+});
+
+test("a local server gets the instructions of the agent and the skills before the changes", async () => {
+  vi.stubEnv("HOME", dir);
+  await put(".claude/agents/strict.md", "---\nname: strict\ndescription: Hard\nmodel: opus\n---\nBe strict.\n");
+  await put(".claude/skills/safe/SKILL.md", md("safe", "Look for holes."));
+  await put(".claude/skills/fast/SKILL.md", md("fast", "Be fast."));
+  const asked: { model: string; messages: { content: string }[] }[] = [];
+  const server = http.createServer(async (req, res) => {
+    asked.push(JSON.parse(Buffer.concat(await req.toArray()).toString()));
+    res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const extras = await listExtras("local", project);
+    for (const own of [pick(null), pick("strict", "safe")]) {
+      const r = reviewer("local", { model: "qwen", url, own });
+      expect(await askReviewer(r, resolveSetup(r, extras, "p1"), extras, "PROMPT", project, new AbortController().signal)).toBe("ok");
+    }
+  } finally {
+    server.close();
+  }
+  expect(asked[0]!.messages).toEqual([{ role: "user", content: "PROMPT" }]);
+  expect(asked[1]!.model).toBe("qwen"); // not the one of the agent
+  const text = asked[1]!.messages[0]!.content;
+  expect(text).toMatch(/Be strict\.[\s\S]*safe[\s\S]*Look for holes\.[\s\S]*PROMPT$/);
+  expect(text).not.toMatch(/Be fast|description:/);
 });
 
 test("what was made for a review is deleted when it is stopped", async () => {
@@ -152,7 +219,7 @@ test("Codex: turns off the skills that were not chosen, and does not trust the p
   const { args, prompt } = await run(reviewer("codex", { model: "gpt", project: { p1: pick(null, "safe") } }));
   const off = (path: string) => `{path=${JSON.stringify(join(dir, path))},enabled=false}`;
   expect(args).toEqual([
-    "exec", "--sandbox", "read-only", "-c", `projects={${JSON.stringify(project)}={trust_level="untrusted"}}`,
+    "exec", "--json", "--sandbox", "read-only", "-c", `projects={${JSON.stringify(project)}={trust_level="untrusted"}}`, "-c", 'approval_policy="never"',
     "-c", `skills.config=[${off(".codex/skills/safe/SKILL.md")},${off("code/repo/.agents/skills/rules/SKILL.md")}]`, "--model", "gpt", "-",
   ]);
   expect(prompt).toBe("Use these skills for this review: safe.\n\nPROMPT");

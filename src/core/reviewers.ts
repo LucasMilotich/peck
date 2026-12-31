@@ -99,7 +99,7 @@ function text(value: unknown, field: string): string {
   return value.trim();
 }
 
-function checkedUrl(value: string): string {
+export function checkedUrl(value: string): string {
   const url = URL.canParse(value) ? new URL(value) : null;
   if (!url || !["http:", "https:"].includes(url.protocol)) throw new Error("Enter the address of the server, for example http://localhost:11434.");
   if (url.username || url.password) throw new Error("The address cannot include a password.");

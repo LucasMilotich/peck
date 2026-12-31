@@ -72,6 +72,33 @@ test("comments that do not point to real lines are left out", async () => {
   expect(comments).toHaveLength(1);
 });
 
+test("the example of the answer names a file of the changes, which small models copy", async () => {
+  await fakeAgent(dir, "claude", answer({ comments: [] }));
+  await start();
+  await finished();
+  expect((await asked()).prompt).toContain('"comments": [{"path": "a.ts", "side": "new"');
+});
+
+test("tells step by step what a reviewer does, also when it has ended", async () => {
+  await fakeAgent(dir, "claude", `console.log(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Grep", input: { pattern: "b" } }] } })); console.log(JSON.stringify({ type: "result", result: '{"comments":[]}' }));`);
+  await start();
+  await finished();
+  const steps = async () => (await server.call("GET", `${wt}/ai/${await idOf("claude")}`)).body;
+  expect(await steps()).toMatchObject([{ text: "Sent 1 file to Claude Code" }, { text: "Searching for b" }]);
+  expect(Date.parse((await steps())[0].at)).toBeGreaterThan(Date.now() - 60_000);
+  await clear();
+  expect(await steps()).toEqual([]);
+});
+
+test("the code of each comment comes with its colors", async () => {
+  await fakeAgent(dir, "claude", answer({ comments: [comment({})] }));
+  await start();
+  const { comments, snippets } = await finished();
+  const [line] = snippets[comments[0].id];
+  expect(line.map((t: string[]) => t[0]).join("")).toBe("const b = 9");
+  expect(line[0]).toEqual(["const", expect.stringMatching(/^#/), expect.stringMatching(/^#/)]);
+});
+
 test("it is told what was already commented", async () => {
   await server.call("POST", `${wt}/comments`, { path: "a.ts", side: "new", startLine: 2, endLine: 2, body: "too big", expectedCode: ["const b = 9"] });
   await fakeAgent(dir, "claude", answer({ comments: [] }));
@@ -83,7 +110,7 @@ test("it is told what was already commented", async () => {
 test("explains why it failed, and the notice can be closed", async () => {
   await fakeAgent(dir, "claude", `console.error("Please run /login"); process.exit(1);`);
   await start();
-  expect((await finished()).ai).toMatchObject({ status: "failed", error: expect.stringContaining("Please run /login") });
+  expect((await finished()).ai).toMatchObject({ status: "failed", needsLogin: true, error: expect.stringContaining("Please run /login") });
   await fakeAgent(dir, "claude", `console.log("I could not do it");`);
   await start();
   expect((await finished()).ai).toMatchObject({ status: "failed", error: expect.stringContaining("I could not do it") });

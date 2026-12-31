@@ -15,10 +15,12 @@ import {
   type Branch, type Repo, type Worktree,
 } from "../core/worktrees";
 import { highlight, type Token } from "../highlight";
-import { addReviewer, listReviewers, removeReviewer, TOOL_IDS, updateReviewer, type Reviewer, type ReviewerInput } from "../core/reviewers";
+import { addReviewer, checkedUrl, listReviewers, removeReviewer, TOOL_IDS, updateReviewer, type Reviewer, type ReviewerInput } from "../core/reviewers";
 import { AiReviews, type AiReview } from "./ai-review";
 import { listExtras } from "./extras";
 import { pickFolder } from "./folder-picker";
+import { findLocalServers, listLocalModels } from "./local-llm";
+import { cancelLogin, login } from "./login";
 import { openTerminal } from "./terminal";
 import { listTools } from "./tools";
 
@@ -62,6 +64,8 @@ export interface ReviewState {
   comments: LocatedComment[];
   drafts: Draft[];
   ai: AiReview[];
+  /** The code of each comment with its colors, by the id of the comment. */
+  snippets: Record<string, Token[][]>;
   /** Files marked as read that are still as they were. */
   viewed: string[];
   changedSinceViewed: string[];
@@ -177,6 +181,9 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
       listBranches(ctx.wt),
       locateComments(ctx.wt, ctx.base, review.comments, files),
     ]);
+    const snippets = Object.fromEntries(
+      await Promise.all(review.comments.map(async ({ id, anchor }) => [id, await highlight(anchor.path, anchor.code.join("\n"))] as const)),
+    );
     const viewed: string[] = [];
     const changedSinceViewed: string[] = [];
     const marks = new Map(Object.entries(review.viewed ?? {}));
@@ -187,7 +194,7 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
     return {
       viewed, changedSinceViewed,
       reviewKey: reviewKey(ctx.wt), projectId: ctx.projectId, worktree: ctx.wt, base: ctx.base, chosenBase: review.base, baseError: ctx.baseError,
-      branches, files, comments, drafts: review.drafts, ai: ai.list(ctx.store), ...versions,
+      branches, files, comments, drafts: review.drafts, ai: ai.list(ctx.store), snippets, ...versions,
       version: withAi(versions.version, ctx.store),
     };
   }
@@ -311,6 +318,8 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
         return openTerminal(ctx.wt.path);
       case "POST ai":
         return startAi(ctx, body);
+      case "GET ai/:id":
+        return ai.steps(store, id);
       case "DELETE ai/:id":
         return ai.clear(store, id);
       case "GET extras":
@@ -367,6 +376,10 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
       case "DELETE reviewers/:id":
         ai.forget(id!);
         return removeReviewer(id!);
+      case "GET local-servers":
+        return findLocalServers();
+      case "GET local-models":
+        return listLocalModels(checkedUrl(url.searchParams.get("url") ?? ""));
       case "POST pick-folder":
         return pickFolder();
       case "POST projects":
@@ -377,6 +390,11 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
         return getPrefs();
       case "PUT prefs":
         return setPrefs(parsePrefs(body));
+    }
+    if (root === "tools" && rest.join("/") === "login") {
+      const tool = oneOf({ tool: id }, "tool", TOOL_IDS);
+      if (method === "POST") return login(tool);
+      if (method === "DELETE") return cancelLogin(tool);
     }
     if (root === "projects" && id) return projectRoute(id, `${method} ${rest.join("/")}`, url, body);
     if (root !== "wt" || !id) throw new HttpError(404, "Not found.");

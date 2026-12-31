@@ -5,6 +5,8 @@ import type { Worktree } from "../core/worktrees";
 import type { Reviewer } from "../core/reviewers";
 import { askReviewer, resolveSetup } from "./agents";
 import { listExtras, NO_EXTRAS } from "./extras";
+import { needsLogin } from "./login";
+import type { OnStep } from "./progress";
 import { excerpt } from "./tools";
 
 export interface AiReview {
@@ -22,7 +24,24 @@ export interface AiReview {
   missing: string[];
   summary: string;
   error: string | null;
+  /** It failed because the user has to sign in, which can be done from the app. */
+  needsLogin: boolean;
 }
+
+/** Something that a reviewer did. */
+export interface AiStep {
+  at: string;
+  text: string;
+}
+
+interface Run {
+  state: AiReview;
+  /** Apart, because they change all the time and are only sent when someone wants to see them. */
+  steps: AiStep[];
+  abort: AbortController;
+}
+
+const MAX_STEPS = 300;
 
 interface Target {
   projectId: string;
@@ -46,11 +65,13 @@ const MAX_DIFF = 400_000;
 
 /** The reviews that are running or have just ended, by review file and reviewer. They live as long as the server. */
 export class AiReviews {
-  private readonly runs = new Map<string, Map<string, { state: AiReview; abort: AbortController }>>();
+  private readonly runs = new Map<string, Map<string, Run>>();
 
   list = (store: ReviewStore): AiReview[] => [...(this.runs.get(store.file)?.values() ?? [])].map((r) => r.state);
 
   isRunning = (store: ReviewStore, reviewerId: string) => this.runs.get(store.file)?.get(reviewerId)?.state.status === "running";
+
+  steps = (store: ReviewStore, reviewerId: string): AiStep[] => this.runs.get(store.file)?.get(reviewerId)?.steps ?? [];
 
   /** All of them get the same changes. */
   start(target: Target, reviewers: Reviewer[], focus: string): void {
@@ -62,12 +83,20 @@ export class AiReviews {
       const abort = new AbortController();
       const state: AiReview = {
         reviewer: reviewer.id, name: reviewer.name, status: "running", startedAt: new Date().toISOString(),
-        added: 0, skipped: 0, omitted: [], missing: [], summary: "", error: null,
+        added: 0, skipped: 0, omitted: [], missing: [], summary: "", error: null, needsLogin: false,
       };
-      runs.set(reviewer.id, { state, abort });
-      void review(target, changes, reviewer, focus, abort.signal).then(
+      const steps: AiStep[] = [];
+      runs.set(reviewer.id, { state, steps, abort });
+      let lastKey: string | undefined;
+      const onStep: OnStep = (text, key) => {
+        if (key !== undefined && key === lastKey) steps.pop();
+        lastKey = key;
+        steps.push({ at: new Date().toISOString(), text: text.length > 500 ? `${text.slice(0, 500)}…` : text });
+        if (steps.length > MAX_STEPS) steps.shift();
+      };
+      void review(target, changes, reviewer, focus, abort.signal, onStep).then(
         (result) => Object.assign(state, result, { status: "done" }),
-        (e: Error) => Object.assign(state, { status: "failed", error: e.message }),
+        (e: Error) => Object.assign(state, { status: "failed", error: e.message, needsLogin: needsLogin(reviewer.tool, e.message) }),
       );
     }
   }
@@ -110,7 +139,7 @@ async function readChanges({ wt, base, files }: Target): Promise<Changes> {
   return { contents, omitted, diff };
 }
 
-async function review({ projectId, wt, store, comments }: Target, changes: Promise<Changes>, reviewer: Reviewer, focus: string, signal: AbortSignal) {
+async function review({ projectId, wt, store, comments }: Target, changes: Promise<Changes>, reviewer: Reviewer, focus: string, signal: AbortSignal, onStep: OnStep) {
   const { contents, omitted, diff } = await changes;
   // The folder of a branch with no worktree has the files of another one.
   const folder = wt.kind === "worktree" ? wt.path : null;
@@ -120,7 +149,9 @@ async function review({ projectId, wt, store, comments }: Target, changes: Promi
   const extras = reviewer.tool === "opencode" && !usesExtras ? NO_EXTRAS : await listExtras(reviewer.tool, folder);
   const setup = resolveSetup(reviewer, extras, projectId);
   signal.throwIfAborted();
-  const output = await askReviewer(reviewer, setup, extras, promptFor(wt, reviewer.tool === "local", diff, omitted, comments, focus), wt.path, signal);
+  const using = [setup.agent && `the agent ${setup.agent.name}`, setup.skills.length && `the skills ${setup.skills.map((s) => s.name).join(", ")}`].filter(Boolean).join(" and ");
+  onStep(`Sent ${contents.size} ${contents.size === 1 ? "file" : "files"} to ${reviewer.name}${using && `, with ${using}`}`);
+  const output = await askReviewer(reviewer, setup, extras, promptFor(wt, reviewer.tool === "local", diff, [...contents.keys()][0]!, omitted, comments, focus), wt.path, signal, onStep);
   const { found, summary } = parseAnswer(output, reviewer.name);
   const valid: { anchor: Anchor; body: string }[] = [];
   for (const item of found) {
@@ -156,7 +187,8 @@ function describeFile({ file, hunks, oldText, newText }: FileContent): string {
   return text;
 }
 
-function promptFor(wt: Worktree, onlyChanges: boolean, diff: string, omitted: string[], comments: Comment[], focus: string): string {
+/** `example` is one of the files: small models copy the folder of an invented one. */
+function promptFor(wt: Worktree, onlyChanges: boolean, diff: string, example: string, omitted: string[], comments: Comment[], focus: string): string {
   const known = comments.map((c) => {
     const { path, side, startLine } = c.anchor;
     return `- ${path}:${startLine} (${side}, ${c.status}): ${c.messages.map((m) => `${m.author}: ${m.body}`).join(" / ").slice(0, 1_000)}`;
@@ -174,7 +206,7 @@ ${
 }
 
 Answer only with JSON of this form:
-{"summary": "one or two sentences with your general opinion", "comments": [{"path": "src/a.ts", "side": "new", "startLine": 10, "endLine": 12, "body": "What is wrong, when it happens and how to fix it"}]}
+{"summary": "one or two sentences with your general opinion", "comments": [{"path": ${JSON.stringify(example)}, "side": "new", "startLine": 10, "endLine": 12, "body": "What is wrong, when it happens and how to fix it"}]}
 
 "side" is "new" for lines marked with + or without a mark, and "old" for lines marked with -. The numbers are the ones shown before each line. Point to the fewest lines that show the problem.
 ${known.length ? `\nAlready commented. Do not repeat any of these:\n${known.join("\n")}\n` : ""}${omitted.length ? `\nThese files also changed but are not included:\n${omitted.join("\n")}\n` : ""}

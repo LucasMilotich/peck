@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_PREFS, type Prefs } from "../core/prefs";
-import type { AiReview } from "../server/ai-review";
+import type { Reviewer, ToolId } from "../core/reviewers";
+import type { AiReview, AiStep } from "../server/ai-review";
 import type { ReviewerList, ReviewState } from "../server/api";
-import { call, messageOf } from "./api";
+import { call, messageOf, usePolling } from "./api";
 import { useReview } from "./drafts";
 import { Resizer } from "./Resizer";
-import { ReviewerForm } from "./ReviewerForm";
+import { chosenOf, ExtrasPicker, ReviewerForm, useExtras, type Chosen } from "./ReviewerForm";
 import { plural } from "./Sidebar";
 
 /** Reviews that ended while the panel was open, or that were seen later. */
@@ -63,19 +64,52 @@ export function AiPanel({ state, prefs, side, room, focus, onFocus, onPrefs, onS
   };
   const runOf = (id: string) => ai.find((r) => r.reviewer === id);
   const ready = (list?.reviewers ?? []).filter((r) => r.selected && !r.problem && runOf(r.id)?.status !== "running");
-  const start = () =>
+  const start = (reviewers = ready) =>
     act(async () => {
-      await call("POST", `/wt/${wt}/ai`, { reviewers: ready.map((r) => r.id), focus }, { reviewKey: drafts.reviewKey });
+      await saving.current;
+      await call("POST", `/wt/${wt}/ai`, { reviewers: reviewers.map((r) => r.id), focus }, { reviewKey: drafts.reviewKey });
       await reload();
     });
+  /** The tools whose sign in is open in the browser. */
+  const [signingIn, setSigningIn] = useState<ToolId[]>([]);
+  const cancelled = useRef(new Set<ToolId>());
+  const latest = useRef({ ai, list, start });
+  latest.current = { ai, list, start };
+  const signIn = async (tool: ToolId) => {
+    setError(null);
+    cancelled.current.delete(tool);
+    setSigningIn((all) => [...all, tool]);
+    try {
+      await call("POST", `/tools/${tool}/login`);
+      // What was waiting for it goes on.
+      const now = latest.current;
+      const waiting = (now.list?.reviewers ?? []).filter((r) => r.tool === tool && now.ai.some((run) => run.reviewer === r.id && run.needsLogin));
+      if (waiting.length) await now.start(waiting);
+    } catch (e) {
+      if (!cancelled.current.has(tool)) setError(messageOf(e));
+    }
+    setSigningIn((all) => all.filter((t) => t !== tool));
+  };
+  const cancelSignIn = (tool: ToolId) => {
+    cancelled.current.add(tool);
+    void call("DELETE", `/tools/${tool}/login`).catch((e) => setError(messageOf(e)));
+  };
   const clear = (id: string) =>
     act(async () => {
       await call("DELETE", `/wt/${wt}/ai/${id}`, undefined, { reviewKey: drafts.reviewKey });
       await reload();
     });
-  const select = (id: string, selected: boolean) => {
-    setList((l) => l && { ...l, reviewers: l.reviewers.map((r) => (r.id === id ? { ...r, selected } : r)) });
-    void call("PUT", `/reviewers/${id}`, { selected }).catch((e) => setError(messageOf(e)));
+  /** The last change to a reviewer. A review waits for it, and does not start if it fails. */
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const change = (id: string, fields: Partial<Pick<Reviewer, "selected" | "own" | "project">>) => {
+    setList((l) => l && { ...l, reviewers: l.reviewers.map((r) => (r.id === id ? { ...r, ...fields, project: { ...r.project, ...fields.project } } : r)) });
+    const saved = saving.current.catch(() => {}).then(() => call("PUT", `/reviewers/${id}`, fields));
+    saving.current = saved;
+    saved.catch(async (e) => {
+      await load(); // back to what is saved
+      setError(messageOf(e));
+      if (saving.current === saved) saving.current = Promise.resolve();
+    });
   };
 
   const right = side === "right";
@@ -116,7 +150,7 @@ export function AiPanel({ state, prefs, side, room, focus, onFocus, onPrefs, onS
           <div>
           <ul>
             {list?.reviewers.map((r) => (
-              <ReviewerRow key={r.id} reviewer={r} tools={list.tools} run={runOf(r.id)} onSelect={(on) => select(r.id, on)} onClear={() => void clear(r.id)} onSee={onSee} onEdit={() => setEditing(r)} />
+              <ReviewerRow key={r.id} reviewer={r} tools={list.tools} run={runOf(r.id)} projectId={state.projectId} hasFolder={state.worktree.kind === "worktree"} onSelect={(selected) => change(r.id, { selected })} onChoose={({ own, project }) => change(r.id, { own, project: { [state.projectId]: project } })} onClear={() => void clear(r.id)} onSee={onSee} onEdit={() => setEditing(r)} signingIn={signingIn.includes(r.tool)} onSignIn={() => void signIn(r.tool)} onCancelSignIn={() => cancelSignIn(r.tool)} />
             ))}
           </ul>
           {list && <button className="quiet add-reviewer" onClick={() => setEditing("new")}>+ Add reviewer</button>}
@@ -140,14 +174,32 @@ interface RowProps {
   reviewer: ReviewerItem;
   tools: ReviewerList["tools"];
   run: AiReview | undefined;
+  projectId: string;
+  hasFolder: boolean;
   onSelect(selected: boolean): void;
+  onChoose(chosen: Chosen): void;
   onClear(): void;
   onSee(): void;
   onEdit(): void;
+  signingIn: boolean;
+  onSignIn(): void;
+  onCancelSignIn(): void;
 }
 
-function ReviewerRow({ reviewer, tools, run, onSelect, onClear, onSee, onEdit }: RowProps) {
+/** What each tool lets you choose. The rest have nothing to show next to the reviewer. */
+const CHOICES: Partial<Record<ToolId, { agent: boolean }>> = { claude: { agent: true }, opencode: { agent: true }, codex: { agent: false }, local: { agent: true } };
+
+function ReviewerRow({ reviewer, tools, run, projectId, hasFolder, onSelect, onChoose, onClear, onSee, onEdit, signingIn, onSignIn, onCancelSignIn }: RowProps) {
   const tool = tools.find((t) => t.id === reviewer.tool)?.name;
+  const [choosing, setChoosing] = useState(false);
+  const [detailed, setDetailed] = useState(false);
+  const choices = reviewer.selected && !reviewer.problem && run?.status !== "running" ? CHOICES[reviewer.tool] : undefined;
+  const chosen = chosenOf(reviewer, projectId);
+  const skills = chosen.own.skills.length + chosen.project.skills.length;
+  const summary = [
+    choices?.agent && (chosen.project.agent ?? chosen.own.agent ?? "No agent"),
+    skills ? plural(skills, "skill", "skills") : choices?.agent ? "no skills" : "No skills",
+  ].filter(Boolean).join(" · ");
   const about = [tool !== reviewer.name && tool, reviewer.model].filter(Boolean).join(" · ");
   return (
     <li className="reviewer">
@@ -160,10 +212,15 @@ function ReviewerRow({ reviewer, tools, run, onSelect, onClear, onSee, onEdit }:
         <button className="quiet" aria-label={`Edit ${reviewer.name}`} title="Edit" onClick={onEdit}>✎</button>
       </div>
       {reviewer.problem && <p className="note">{reviewer.problem}</p>}
+      {choices && (
+        <button className="quiet choices" aria-expanded={choosing} title="Choose its agent and skills" onClick={() => setChoosing(!choosing)}>{summary}</button>
+      )}
+      {choices && choosing && <Choices tool={reviewer.tool} toolName={tool!} hasFolder={hasFolder} chosen={chosen} onChange={onChoose} />}
       {run && (
         <div className="run" role="status" data-status={run.status}>
-          {run.status === "running" && <p><span className="spinner" aria-hidden /> Reviewing. You can keep working.</p>}
-          {run.status === "failed" && <p className="error">{run.error}</p>}
+          {run.status === "running" && <p><span className="spinner" aria-hidden /> Reviewing<Elapsed since={run.startedAt} />. You can keep working.</p>}
+          {run.status === "failed" && !run.needsLogin && <p className="error">{run.error}</p>}
+          {run.needsLogin && (signingIn ? <p><span className="spinner" aria-hidden /> Finish in the browser. The review starts by itself after that.</p> : <p>You are not signed in to {tool}.</p>)}
           {run.status === "done" && (
             <>
               <p><strong>{run.added ? plural(run.added, "comment", "comments") : "Nothing to comment"}.</strong> {run.summary}</p>
@@ -172,13 +229,48 @@ function ReviewerRow({ reviewer, tools, run, onSelect, onClear, onSee, onEdit }:
               {run.missing.length > 0 && <p className="note">Not found here, so not used: {run.missing.join(", ")}</p>}
             </>
           )}
+          {detailed && <Steps reviewer={reviewer.id} since={run.startedAt} running={run.status === "running"} />}
           <div className="actions">
             {run.status === "running" && <button onClick={onClear}>Stop</button>}
+            {run.needsLogin && (signingIn ? <button onClick={onCancelSignIn}>Cancel</button> : <button className="primary" onClick={onSignIn}>Sign in</button>)}
             {run.status === "done" && run.added > 0 && <button onClick={onSee}>See comments</button>}
             {run.status !== "running" && <button className="quiet" onClick={onClear}>Clear result</button>}
+            <button className="quiet" aria-expanded={detailed} onClick={() => setDetailed(!detailed)}>{detailed ? "Hide details" : "Show details"}</button>
           </div>
         </div>
       )}
     </li>
+  );
+}
+
+/** Apart from the row, to look for them only when they are shown: some tools are slow. */
+function Choices({ tool, ...rest }: { tool: ToolId; toolName: string; hasFolder: boolean; chosen: Chosen; onChange(chosen: Chosen): void }) {
+  return <div className="reviewer-choices"><ExtrasPicker found={useExtras(tool)} {...rest} /></div>;
+}
+
+const clock = (ms: number) => {
+  const seconds = Math.max(0, Math.floor(ms / 1_000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+function Elapsed({ since }: { since: string }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  return <span aria-hidden> · {clock(now - Date.parse(since))}</span>;
+}
+
+/** What the reviewer has done until now, the last at the bottom. */
+function Steps({ reviewer, since, running }: { reviewer: string; since: string; running: boolean }) {
+  const { wt } = useReview();
+  const [steps, setSteps] = useState<AiStep[]>([]);
+  // When it ends, it asks once more for the last ones.
+  usePolling(async () => setSteps(await call<AiStep[]>("GET", `/wt/${wt}/ai/${reviewer}`)), running ? 1_000 : 3_600_000);
+  return (
+    <div className="steps" aria-live="off">
+      <ol>{steps.map((s, i) => <li key={i}><time>{clock(Date.parse(s.at) - Date.parse(since))}</time><span>{s.text}</span></li>)}</ol>
+    </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { ReviewState } from "../server/api";
+import { Code } from "./Diff";
 import { useDraftBody, useDrafts, useReview, type DraftView } from "./drafts";
 import { Thread } from "./Thread";
 
@@ -45,7 +46,7 @@ export function Overview({ state, onGo }: Props) {
                 !reachable && <span className="tag" title="The file no longer has changes in this review.">Not in the diff</span>
               )}
             </header>
-            <pre>{code.join("\n")}</pre>
+            <pre>{code.map((line, i) => <div key={i}>{state.snippets[c.id]?.[i] ? <Code tokens={state.snippets[c.id]![i]} /> : line}{"\n"}</div>)}</pre>
             <Thread comment={c} />
           </section>
         );

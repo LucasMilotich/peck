@@ -5,6 +5,7 @@ import { basename, delimiter, dirname, join } from "node:path";
 import type { Reviewer } from "../core/reviewers";
 import { MODEL_OPTIONS, parseHeader, type AgentExtra, type Extra, type Extras } from "./extras";
 import { askLocal } from "./local-llm";
+import { eventReader, type EventReader, type OnStep } from "./progress";
 import { claudeDir, excerpt, folders, locate, MAX_OUTPUT, nameOf, OPENCODE_ENV, TIMEOUT_MS } from "./tools";
 
 /** The agent and the skills of a review. */
@@ -42,6 +43,8 @@ interface Command {
   intro?: string;
   /** What to call the skills in the prompt. */
   skills?: string[];
+  /** Its output is a list of events. */
+  events?: "claude" | "codex";
 }
 
 interface Job {
@@ -62,7 +65,7 @@ const AGENT = "peck-reviewer";
 const COMMANDS: Record<Exclude<Reviewer["tool"], "local">, (job: Job) => Promise<Command>> = {
   async claude({ reviewer, setup, extras, temp }) {
     const settings: Record<string, unknown> = { disableAllHooks: true, disableSkillShellExecution: true };
-    const off = (extras.skills ?? []).filter((s) => s.origin === "own" && !setup.skills.includes(s));
+    const off = (extras.skills ?? []).filter((s) => s.origin === "own" && !s.plugin && !setup.skills.includes(s));
     if (off.length) settings.skillOverrides = turnedOff(off.flatMap((s) => [s.name, folderOf(s)]));
     const plugins = await enabledPlugins();
     if (plugins.length) settings.enabledPlugins = Object.fromEntries(plugins.map((p) => [p, false]));
@@ -72,23 +75,32 @@ const COMMANDS: Record<Exclude<Reviewer["tool"], "local">, (job: Job) => Promise
       const { description, text, model } = setup.agent;
       args.push("--agents", JSON.stringify({ [AGENT]: { description: description || AGENT, prompt: text, ...(model && { model }) } }), "--agent", AGENT);
     }
-    const project = setup.skills.filter((s) => s.origin === "project");
-    if (project.length) {
+    const copied = new Map<Extra, string>();
+    for (const s of setup.skills) {
+      if (s.origin === "own" && !s.plugin) continue;
+      const folder = s.plugin ? `${s.plugin}-${folderOf(s)}` : folderOf(s);
+      let free = folder;
+      for (let n = 2; [...copied.values()].includes(free); n++) free = `${folder}-${n}`;
+      copied.set(s, free);
+    }
+    if (copied.size) {
       await mkdir(join(temp, ".claude-plugin"));
       await writeFile(join(temp, ".claude-plugin/plugin.json"), JSON.stringify({ name: "peck" }));
-      for (const s of project) await copySkill(s, join(temp, "skills", folderOf(s)));
+      for (const [s, folder] of copied) await copySkill(s, join(temp, "skills", folder));
       args.push("--plugin-dir", temp);
     }
-    return { args, skills: setup.skills.map((s) => (s.origin === "project" ? `peck:${folderOf(s)}` : s.name)) };
+    args.push("--output-format", "stream-json", "--verbose");
+    return { args, events: "claude", skills: setup.skills.map((s) => (copied.has(s) ? `peck:${copied.get(s)}` : s.name)) };
   },
 
   async codex({ reviewer, setup, extras, cwd }) {
-    const args = ["exec", "--sandbox", "read-only", "-c", `projects={${JSON.stringify(cwd)}={trust_level="untrusted"}}`];
+    // In a project that is not trusted it asks before each command, and nobody can answer: the sandbox is what keeps it from writing.
+    const args = ["exec", "--json", "--sandbox", "read-only", "-c", `projects={${JSON.stringify(cwd)}={trust_level="untrusted"}}`, "-c", 'approval_policy="never"'];
     const off = [...(extras.skills ?? []).filter((s) => !setup.skills.includes(s)).map((s) => s.path!), ...(extras.unlisted ?? [])];
     const paths = new Set((await Promise.all(off.map(async (path) => [path, await realpath(path).catch(() => path)]))).flat());
     if (paths.size) args.push("-c", `skills.config=[${[...paths].map((p) => `{path=${JSON.stringify(p)},enabled=false}`).join(",")}]`);
     if (reviewer.model) args.push("--model", reviewer.model);
-    return { args: [...args, "-"] };
+    return { args: [...args, "-"], events: "codex" };
   },
 
   async gemini({ reviewer, cwd, temp }) {
@@ -164,9 +176,23 @@ async function enabledPlugins(): Promise<string[]> {
   }
 }
 
+/** For a model with no tools, which cannot look for them. Only the main file of each skill: it could not open the others. */
+function withInstructions({ agent, skills }: Setup, prompt: string): string {
+  const parts = [
+    ...(agent ? [`<agent>\n${agent.text}\n</agent>`] : []),
+    ...skills.map((s) => `<skill name=${JSON.stringify(s.name)}>\n${parseHeader(s.text).body.trim()}\n</skill>`),
+  ];
+  if (!parts.length) return prompt;
+  return `Follow these instructions when you review. You have no tools: skip the steps that need them. If they ask for another format of answer, ignore it and use the JSON that is described after them.
+
+${parts.join("\n\n")}
+
+${prompt}`;
+}
+
 /** Resolves with what the reviewer answers. */
-export async function askReviewer(reviewer: Reviewer, setup: Setup, extras: Extras, prompt: string, cwd: string, signal: AbortSignal): Promise<string> {
-  if (reviewer.tool === "local") return askLocal(reviewer.url, reviewer.model, prompt, signal);
+export async function askReviewer(reviewer: Reviewer, setup: Setup, extras: Extras, prompt: string, cwd: string, signal: AbortSignal, onStep: OnStep = () => {}): Promise<string> {
+  if (reviewer.tool === "local") return askLocal(reviewer.url, reviewer.model, withInstructions(setup, prompt), signal, undefined, onStep);
   const name = nameOf(reviewer.tool);
   const path = await locate(reviewer.tool);
   if (!path) throw new Error(`${name} is not installed.`);
@@ -175,13 +201,13 @@ export async function askReviewer(reviewer: Reviewer, setup: Setup, extras: Extr
     const command = await COMMANDS[reviewer.tool]({ reviewer, setup, extras, cwd, temp });
     const names = command.skills ?? setup.skills.map((s) => s.name);
     const input = [command.intro, names.length && `Use these skills for this review: ${names.join(", ")}.`, prompt].filter(Boolean).join("\n\n");
-    return await run(name, path, { cwd, ...command }, input, signal);
+    return await run(name, path, { cwd, ...command }, input, signal, command.events ? eventReader(command.events, cwd, onStep) : null);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
 }
 
-function run(name: string, path: string, command: Command, input: string, signal: AbortSignal): Promise<string> {
+function run(name: string, path: string, command: Command, input: string, signal: AbortSignal, reader: EventReader | null): Promise<string> {
   // Claude Code refuses to start inside another one, and it may be the one that opened this app.
   const { CLAUDECODE: _, ...env } = process.env;
   return new Promise((resolve, reject) => {
@@ -189,7 +215,14 @@ function run(name: string, path: string, command: Command, input: string, signal
     const child = spawn(path, command.args, {
       cwd: command.cwd, env: { ...env, ...command.env, PATH: folders().join(delimiter) }, detached: true, stdio: "pipe",
     });
+    /** Without the events, which can bring whole files. */
     let out = "";
+    let line = "";
+    const readLine = (text: string) => {
+      const event = parseEvent(text);
+      if (event) reader!.read(event);
+      else out += text;
+    };
     let err = "";
     let problem: string | null = null;
     const stop = (reason: string) => {
@@ -204,7 +237,11 @@ function run(name: string, path: string, command: Command, input: string, signal
     const timer = setTimeout(() => stop(`${name} took more than ${TIMEOUT_MS / 60_000} minutes.`), TIMEOUT_MS);
     signal.addEventListener("abort", onAbort);
     child.stdout.setEncoding("utf8").on("data", (text: string) => {
-      out += text;
+      if (reader) {
+        const lines = (line + text).split(/(?<=\n)/);
+        line = lines.at(-1)!.endsWith("\n") ? "" : lines.pop()!;
+        lines.forEach(readLine);
+      } else out += text;
       if (out.length > MAX_OUTPUT) stop(`${name} answered too much.`);
     });
     child.stderr.setEncoding("utf8").on("data", (text: string) => (err = (err + text).slice(-4_000)));
@@ -220,9 +257,22 @@ function run(name: string, path: string, command: Command, input: string, signal
     });
     child.once("close", (code) => {
       done();
+      if (line) readLine(line);
+      const { answer = null, error = null } = reader ?? {};
       if (problem) reject(new Error(problem));
-      else if (code !== 0) reject(new Error(`${name} failed: ${excerpt(err.trim() || out.trim()) || `it ended with code ${code}`}`));
-      else resolve(out);
+      else if (code !== 0 || (error !== null && answer === null)) reject(new Error(`${name} failed: ${excerpt(error?.trim() || err.trim() || out.trim()) || `it ended with code ${code}`}`));
+      else resolve(answer ?? out);
     });
   });
+}
+
+/** Null when the line is something else. */
+function parseEvent(line: string): Record<string, unknown> | null {
+  if (!line.startsWith("{")) return null;
+  try {
+    const event = JSON.parse(line) as Record<string, unknown>;
+    return typeof event.type === "string" ? event : null;
+  } catch {
+    return null;
+  }
 }

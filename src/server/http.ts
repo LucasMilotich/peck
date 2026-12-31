@@ -6,6 +6,7 @@ import { GitError } from "../core/git";
 import { NotFoundError } from "../core/reviews";
 import { AiReviews } from "./ai-review";
 import { createApi, HttpError } from "./api";
+import { cancelLogins } from "./login";
 
 const MAX_BODY = 1_048_576;
 const MIME: Record<string, string> = {
@@ -44,7 +45,10 @@ export function createServer(opts: { token: string; uiDir: string; version: stri
       else res.destroy();
     });
   });
-  return server.on("close", () => ai.stopAll());
+  return server.on("close", () => {
+    ai.stopAll();
+    cancelLogins();
+  });
 }
 
 function send(res: ServerResponse, status: number, type: string, body: string | Buffer): void {

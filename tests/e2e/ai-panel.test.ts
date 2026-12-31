@@ -1,9 +1,12 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { addProject } from "../../src/core/config";
+import { KNOWN_SERVERS } from "../../src/server/local-llm";
 import { answer, fakeAgent, fakeOpencode } from "../helpers/agent";
 import { startBrowser } from "../helpers/browser";
 import { makeRepo, tempDir, type TestRepo } from "../helpers/repo";
@@ -30,12 +33,22 @@ beforeEach(async () => {
   await repo.commit("first");
   await repo.write("a.ts", "const a = 2;\n");
   await addProject(repo.dir);
+  KNOWN_SERVERS.length = 0; // not the ones of whoever runs the tests
 });
 afterEach(async () => {
+  for (const server of localServers.splice(0)) server.close().closeAllConnections();
   await browser.closePages();
   vi.unstubAllEnvs();
   await repo.cleanup();
 });
+
+const localServers: http.Server[] = [];
+async function localServer(...models: string[]): Promise<string> {
+  const server = http.createServer((_, res) => res.end(JSON.stringify({ data: models.map((id) => ({ id })) })));
+  localServers.push(server);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
 
 const SLOW = { timeout: 8_000 };
 const toggle = (page: Page) => page.getByRole("button", { name: /^AI review/ });
@@ -109,14 +122,54 @@ test("two reviewers work at the same time, and one can be stopped", async () => 
   await page.getByRole("tabpanel", { name: "Overview" }).getByText("why 2?").waitFor();
 });
 
-test("a failure is explained and can be put away", async () => {
-  await fakeAgent(dir, "claude", `console.error("Please run /login"); process.exit(1);`);
+test("shows what a reviewer is doing, if you want to see it", async () => {
+  const read = (file: string) => `console.log(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: process.cwd() + "/${file}" } }] } }));`;
+  await fakeAgent(dir, "claude", `${read("a.ts")} ${waits("more", `${read("b.ts")} setTimeout(() => {}, 60_000);`)}`);
   const { page } = await browser.open(repo.dir);
   await toggle(page).click();
   await panel(page).getByRole("button", { name: "Review with 1" }).click();
-  await reviewer(page, "Claude Code").getByText("Please run /login").waitFor(SLOW);
+  const row = reviewer(page, "Claude Code").first();
+  await row.getByText(/Reviewing · 0:0\d/).waitFor(SLOW);
+  expect(await row.getByText("Reading a.ts").count()).toBe(0);
+  await row.getByRole("button", { name: "Show details" }).click();
+  await row.getByText("Reading a.ts").waitFor(SLOW);
+  await writeFile(join(dir, "more"), "");
+  await row.getByText("Reading b.ts").waitFor(SLOW);
+  await row.getByRole("button", { name: "Hide details" }).click();
+  expect(await row.getByText("Reading b.ts").count()).toBe(0);
+});
+
+test("without a session, it signs in and goes on with the review", async () => {
+  const session = JSON.stringify(join(dir, "session"));
+  await fakeAgent(dir, "claude", `
+    if (process.argv[2] === "auth") { const wait = () => fs.existsSync(${JSON.stringify(join(dir, "go"))}) ? fs.writeFileSync(${session}, "") : setTimeout(wait, 20); wait(); }
+    else if (!fs.existsSync(${session})) { console.log("Not logged in · Please run /login"); process.exit(1); }
+    else { ${finding("why 2?")} }`);
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await panel(page).getByLabel("Focus (optional)").fill("numbers");
+  await panel(page).getByRole("button", { name: "Review with 1" }).click();
+  const row = reviewer(page, "Claude Code").first();
+  await row.getByText("You are not signed in to Claude Code.").waitFor(SLOW);
+  expect(await row.getByText("/login").count()).toBe(0);
+  await row.getByRole("button", { name: "Sign in" }).click();
+  await row.getByText("Finish in the browser").waitFor(SLOW);
+  await row.getByRole("button", { name: "Cancel" }).click();
+  await row.getByRole("button", { name: "Sign in" }).click(SLOW);
+  await row.getByText("Finish in the browser").waitFor(SLOW);
+  await writeFile(join(dir, "go"), "");
+  await row.getByText("1 comment").waitFor(SLOW);
+  expect(JSON.parse(await readFile(join(dir, "asked.json"), "utf8")).prompt).toContain("numbers");
+});
+
+test("a failure is explained and can be put away", async () => {
+  await fakeAgent(dir, "claude", `console.error("The settings are broken"); process.exit(1);`);
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await panel(page).getByRole("button", { name: "Review with 1" }).click();
+  await reviewer(page, "Claude Code").getByText("The settings are broken").waitFor(SLOW);
   await reviewer(page, "Claude Code").getByRole("button", { name: "Clear result" }).click();
-  await expect.poll(() => panel(page).getByText("Please run /login").count(), SLOW).toBe(0);
+  await expect.poll(() => panel(page).getByText("The settings are broken").count(), SLOW).toBe(0);
 });
 
 test("with the panel closed, the button says how it goes", async () => {
@@ -239,6 +292,163 @@ test("sets up a server on this computer", async () => {
   await reviewer(page, "Home").getByText("Local server · qwen").waitFor();
 });
 
+const options = (page: Page) => form(page).getByLabel("Model").locator("option:not([value=''])").allInnerTexts();
+
+test("finds the server on this computer and offers its models", async () => {
+  await fakeAgent(dir, "claude", "");
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await add(page);
+  await form(page).getByLabel("Tool").selectOption("local");
+  await form(page).getByText("No server was found").waitFor(SLOW);
+  const url = await localServer("gemma", "qwen");
+  KNOWN_SERVERS.push({ name: "Ollama", url });
+  await form(page).getByRole("button", { name: "Search again" }).click();
+  await expect.poll(() => form(page).getByLabel("Address").inputValue(), SLOW).toBe(url);
+  await expect.poll(() => options(page), SLOW).toEqual(["gemma", "qwen"]);
+  await form(page).getByLabel("Model").selectOption("qwen");
+  await form(page).getByLabel("Name").fill("Home");
+  await form(page).getByRole("button", { name: "Save" }).click();
+  await reviewer(page, "Home").getByText("Local server · qwen").waitFor();
+});
+
+test("with several servers you choose one, and its models follow the address", async () => {
+  await fakeAgent(dir, "claude", "");
+  const [ollama, studio, other] = [await localServer("qwen"), await localServer("gemma"), await localServer("phi")];
+  KNOWN_SERVERS.push({ name: "Ollama", url: ollama }, { name: "LM Studio", url: studio });
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await add(page);
+  await form(page).getByLabel("Tool").selectOption("local");
+  await form(page).getByRole("button", { name: "LM Studio" }).click(SLOW);
+  expect(await form(page).getByLabel("Address").inputValue()).toBe(studio);
+  await expect.poll(() => options(page), SLOW).toEqual(["gemma"]);
+  await form(page).getByLabel("Address").fill(other);
+  await expect.poll(() => options(page), SLOW).toEqual(["phi"]);
+});
+
+test("a saved model that the server no longer has can be seen and changed", async () => {
+  await fakeAgent(dir, "claude", "");
+  const url = await localServer("qwen");
+  const { page, server } = await browser.open(repo.dir);
+  await server.call("POST", "/api/reviewers", { name: "Home", tool: "local", model: "old", url, selected: true, own: { agent: null, skills: [] }, project: {} });
+  await toggle(page).click();
+  await panel(page).getByRole("button", { name: "Edit Home" }).click();
+  await expect.poll(() => options(page), SLOW).toEqual(["old (not found)", "qwen"]);
+  expect(await form(page).getByLabel("Model").inputValue()).toBe("old");
+});
+
+test("chooses an agent and a skill of a plugin", async () => {
+  await fakeAgent(dir, "claude", "");
+  await mkdir(join(dir, "tools/agents"), { recursive: true });
+  await mkdir(join(dir, "tools/skills/safe"), { recursive: true });
+  await mkdir(join(dir, ".claude/plugins"), { recursive: true });
+  await writeFile(join(dir, "tools/agents/strict.md"), "---\nname: strict\ndescription: Hard to please\n---\nBe strict.\n");
+  await writeFile(join(dir, "tools/skills/safe/SKILL.md"), "x");
+  await writeFile(join(dir, ".claude/plugins/installed_plugins.json"), JSON.stringify({ plugins: { "tools@shop": [{ scope: "user", installPath: join(dir, "tools") }] } }));
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await panel(page).getByRole("button", { name: "Edit Claude Code" }).click();
+  const agent = form(page).getByLabel("Agent");
+  await skill(page, "tools:safe").getByText("from a plugin").waitFor(SLOW);
+  expect(await agent.locator("optgroup").evaluateAll((g) => g.map((x) => (x as HTMLOptGroupElement).label))).toEqual(["From your plugins"]);
+  await agent.selectOption({ label: "tools:strict" });
+  await form(page).getByText("Hard to please").waitFor();
+  await skill(page, "tools:safe").getByRole("checkbox").check();
+  await form(page).getByRole("button", { name: "Save" }).click();
+  await panel(page).getByRole("button", { name: "Edit Claude Code" }).click();
+  await form(page).getByText("Hard to please").waitFor(SLOW);
+  expect(await agent.locator("option:checked").innerText()).toBe("tools:strict");
+  expect(await skill(page, "tools:safe").getByRole("checkbox").isChecked()).toBe(true);
+});
+
+test("chooses the agent and the skills next to the reviewer, right before the review", async () => {
+  await fakeAgent(dir, "claude", finding("hm"));
+  await mkdir(join(dir, ".claude/agents"), { recursive: true });
+  await mkdir(join(dir, ".claude/skills/safe"), { recursive: true });
+  await writeFile(join(dir, ".claude/agents/strict.md"), "---\nname: strict\ndescription: Hard to please\n---\nBe strict.\n");
+  await writeFile(join(dir, ".claude/skills/safe/SKILL.md"), "x");
+  await repo.write(".claude/skills/rules/SKILL.md", "x");
+  const { page } = await browser.open(repo.dir);
+  await page.route("**/api/reviewers/*", async (route) => { await new Promise((r) => setTimeout(r, 300)); await route.continue(); }); // slow to save
+  await toggle(page).click();
+  const row = reviewer(page, "Claude Code").first();
+  await row.getByRole("button", { name: "No agent · no skills" }).click();
+  await row.getByRole("combobox").selectOption({ label: "strict" }, SLOW);
+  await row.getByText("Hard to please").waitFor();
+  await row.getByRole("checkbox", { name: "safe" }).check();
+  await row.getByRole("checkbox", { name: "rules" }).check();
+  await panel(page).getByRole("button", { name: "Review with 1" }).click(); // without waiting for them to be saved
+  await row.getByText("1 comment").waitFor(SLOW);
+  const { args, prompt } = JSON.parse(await readFile(join(dir, "asked.json"), "utf8"));
+  expect(args.join(" ")).toContain("Be strict.");
+  expect(prompt).toContain("Use these skills for this review: safe, peck:rules.");
+  await page.reload();
+  await row.getByRole("button", { name: "strict · 2 skills" }).waitFor(SLOW);
+  await saved(page, () => row.getByRole("checkbox", { name: "Claude Code" }).uncheck(), "/reviewers/");
+  expect(await row.getByRole("button", { name: "strict · 2 skills" }).count()).toBe(0);
+});
+
+test("a choice that could not be saved is not used for a review", async () => {
+  await fakeAgent(dir, "claude", "");
+  await mkdir(join(dir, ".claude/skills/safe"), { recursive: true });
+  await writeFile(join(dir, ".claude/skills/safe/SKILL.md"), "x");
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  const row = reviewer(page, "Claude Code").first();
+  await row.getByRole("button", { name: "No agent · no skills" }).click();
+  await page.route("**/api/reviewers/*", async (route) => { await new Promise((r) => setTimeout(r, 300)); await route.abort(); });
+  await row.getByRole("checkbox", { name: "safe" }).check(SLOW);
+  await panel(page).getByRole("button", { name: "Review with 1" }).click();
+  await panel(page).getByRole("alert").waitFor();
+  await row.getByRole("button", { name: "No agent · no skills" }).waitFor(); // as it is saved
+  expect(existsSync(join(dir, "asked.json"))).toBe(false);
+});
+
+test("only the tools that let you choose show it", async () => {
+  await fakeAgent(dir, "codex", "");
+  await fakeAgent(dir, "gemini", "");
+  await mkdir(join(dir, ".claude/agents"), { recursive: true });
+  await writeFile(join(dir, ".claude/agents/strict.md"), "---\nname: strict\n---\nBe strict.\n");
+  const { page, server } = await browser.open(repo.dir);
+  await server.call("GET", "/api/reviewers"); // creates the initial ones
+  await server.call("POST", "/api/reviewers", { name: "Home", tool: "local", model: "m", url: "http://localhost:1", selected: true, own: { agent: null, skills: [] }, project: {} });
+  for (const { id } of (await server.call("GET", "/api/reviewers")).body.reviewers) await server.call("PUT", `/api/reviewers/${id}`, { selected: true });
+  await toggle(page).click();
+  await reviewer(page, "Codex").getByRole("button", { name: "No skills" }).waitFor(SLOW);
+  expect(await reviewer(page, "Gemini CLI").getByRole("button", { name: /skills/ }).count()).toBe(0);
+  await reviewer(page, "Home").getByRole("button", { name: "No agent · no skills" }).click();
+  await reviewer(page, "Home").getByRole("combobox").selectOption({ label: "strict" }, SLOW);
+  await reviewer(page, "Home").getByText("keeps its own model").waitFor();
+});
+
+test("chooses the model from a list, or writes another", async () => {
+  await fakeAgent(dir, "codex", "");
+  await mkdir(join(dir, ".codex"), { recursive: true });
+  await writeFile(join(dir, ".codex/models_cache.json"), JSON.stringify({ models: [{ slug: "new", visibility: "list", priority: 1 }, { slug: "mini", visibility: "list", priority: 2 }] }));
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  const edit = () => panel(page).getByRole("button", { name: "Edit Codex" }).click();
+  const model = form(page).getByPlaceholder("The one Codex uses");
+  await edit();
+  const list = form(page).locator("select[name=model]");
+  await list.waitFor(SLOW);
+  await expect.poll(() => list.locator("option").allInnerTexts(), SLOW).toEqual(["The one Codex uses", "new", "mini", "Another…"]);
+  await list.selectOption("mini");
+  await form(page).getByRole("button", { name: "Save" }).click();
+  await reviewer(page, "Codex").getByText("mini").waitFor();
+  await edit();
+  await list.waitFor(SLOW);
+  expect(await list.inputValue()).toBe("mini");
+  await list.selectOption({ label: "Another…" }, SLOW);
+  await model.fill("special");
+  await form(page).getByRole("button", { name: "Save" }).click();
+  await reviewer(page, "Codex").getByText("special").waitFor();
+  await edit();
+  await list.waitFor(SLOW);
+  await expect.poll(() => list.locator("option:checked").innerText(), SLOW).toBe("special (not in the list)");
+});
+
 test("edits and deletes a reviewer, and another tool starts from zero", async () => {
   await fakeAgent(dir, "claude", "");
   await fakeAgent(dir, "codex", "");
@@ -248,7 +458,7 @@ test("edits and deletes a reviewer, and another tool starts from zero", async ()
   await toggle(page).click();
   await panel(page).getByRole("button", { name: "Edit Claude Code" }).click();
   await form(page).getByLabel("Name").fill("Opus");
-  await form(page).getByLabel("Model").fill("opus");
+  await form(page).locator("select[name=model]").selectOption("opus", SLOW);
   await skill(page, "safe").getByRole("checkbox").check();
   await form(page).getByRole("button", { name: "Save" }).click();
   await panel(page).getByRole("button", { name: "Edit Opus" }).click();

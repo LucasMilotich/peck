@@ -40,6 +40,32 @@ test("Claude Code: skills and agents of the user and of the project", async () =
   expect(extras.canPickSkills).toBe(true);
 });
 
+const installed = (plugins: Record<string, { scope: string; installPath: string }[]>) => put(".claude/plugins/installed_plugins.json", JSON.stringify({ version: 2, plugins }));
+
+test("Claude Code: skills and agents of the installed plugins, wherever they were installed", async () => {
+  await put(".claude/agents/strict.md", md("strict"));
+  await put("cache/tools/1/agents/strict.md", "---\nname: strict\ndescription: Hard\nmodel: opus\n---\nBe strict.\n");
+  await put("cache/tools/1/skills/safe/SKILL.md", md("safe"));
+  await put("cache/tools/old/agents/old.md", md("old"));
+  await put("cache/dev/1/agents/strict.md", md("strict"));
+  await put(".claude/plugins/marketplaces/shop/plugins/other/agents/no.md", md("not-installed"));
+  await installed({
+    "tools@shop": [{ scope: "project", installPath: join(dir, "cache/tools/old") }, { scope: "user", installPath: join(dir, "cache/tools/1") }],
+    "dev@shop": [{ scope: "project", installPath: join(dir, "cache/dev/1") }],
+    "gone@shop": [{ scope: "user", installPath: join(dir, "cache/gone") }],
+  });
+  const { agents, skills } = await listExtras("claude", project);
+  expect(brief(agents)).toEqual(["own:dev:strict", "own:strict", "own:tools:strict"]);
+  expect(agents!.find((a) => a.name === "tools:strict")).toMatchObject({ plugin: "tools", description: "Hard", model: "opus", text: "Be strict." });
+  expect(skills).toMatchObject([{ name: "tools:safe", plugin: "tools", origin: "own", path: join(dir, "cache/tools/1/skills/safe/SKILL.md") }]);
+});
+
+test.each(["not json", "null", '{"plugins":[]}', '{"plugins":{"a@b":null,"c@d":[null],"e@f":[{"installPath":3}]}}'])("a damaged list of plugins does not hide the rest: %s", async (text) => {
+  await put(".claude/agents/mine.md", md("mine"));
+  await put(".claude/plugins/installed_plugins.json", text);
+  expect(brief((await listExtras("claude", project)).agents)).toEqual(["own:mine"]);
+});
+
 test("Codex: skills only", async () => {
   await put(".codex/skills/a/SKILL.md", md("a"));
   await put(".agents/skills/b/SKILL.md", md("b"));
@@ -50,6 +76,21 @@ test("Codex: skills only", async () => {
   expect(extras.agents).toBeNull();
 });
 
+test("Codex: the models of the account, as Codex itself saved them", async () => {
+  expect((await listExtras("codex", null)).models).toEqual([]);
+  const model = (slug: unknown, priority: number, visibility = "list") => ({ slug, priority, visibility });
+  await put(".codex/models_cache.json", JSON.stringify({ models: [model("old", 9), model("inner", 1, "hide"), model("new", 2), model(3, 4), null] }));
+  expect((await listExtras("codex", null)).models).toEqual(["new", "old"]);
+  for (const damaged of ["{", "null", '{"models":3}']) {
+    await put(".codex/models_cache.json", damaged);
+    expect((await listExtras("codex", null)).models).toEqual([]);
+  }
+});
+
+test("Claude Code: the short names of its models, which are always the latest", async () => {
+  expect((await listExtras("claude", null)).models).toEqual(["fable", "opus", "sonnet", "haiku"]);
+});
+
 test("Gemini: its skills can be seen but not chosen, and those of the project are not offered", async () => {
   await put(".gemini/skills/a/SKILL.md", md("a"));
   await put(".agents/skills/b/SKILL.md", md("b"));
@@ -57,8 +98,14 @@ test("Gemini: its skills can be seen but not chosen, and those of the project ar
   expect(await listExtras("gemini", project)).toMatchObject({ agents: null, canPickSkills: false, skills: [{ name: "a" }, { name: "b" }] });
 });
 
-test("a local server has none", async () => {
-  expect(await listExtras("local", project)).toEqual({ agents: null, skills: null, canPickSkills: false, models: [] });
+test("a local server can use those of Claude Code, as text", async () => {
+  await put(".claude/agents/strict.md", md("strict"));
+  await put("code/repo/.claude/skills/rules/SKILL.md", md("rules"));
+  const { asText, ...extras } = await listExtras("local", project);
+  expect(asText).toBe(true);
+  expect(brief(extras.agents)).toEqual(["own:strict"]);
+  expect(brief(extras.skills)).toEqual(["project:rules"]);
+  expect(extras).toEqual({ ...(await listExtras("claude", project)), models: [] }); // the server has its own
 });
 
 test("OpenCode: asks it about the user, without running anything of the project", async () => {

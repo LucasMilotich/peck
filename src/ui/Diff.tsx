@@ -202,7 +202,7 @@ function useLineSelection(onSelect: (side: Side, start: number, end: number, rep
 
 const keyOf = (row: Row) => (row.kind === "gap" ? `gap${row.newStart}` : `${row.oldLine}:${row.newLine}`);
 
-function Code({ tokens = [] }: { tokens: Token[] | undefined }) {
+export function Code({ tokens = [] }: { tokens: Token[] | undefined }) {
   return tokens.map(([text, light, dark], i) =>
     light || dark ? <span key={i} style={{ color: `light-dark(${light}, ${dark})` }}>{text}</span> : text,
   );

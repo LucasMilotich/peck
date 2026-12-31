@@ -12,6 +12,8 @@ export interface Extra {
   origin: "own" | "project";
   text: string;
   path: string | null;
+  /** The plugin of the user that brings it, which is also in its name. */
+  plugin?: string;
 }
 
 export interface AgentExtra extends Extra {
@@ -25,6 +27,8 @@ export interface Extras {
   agents: AgentExtra[] | null;
   skills: Extra[] | null;
   canPickSkills: boolean;
+  /** The tool has none of its own: the text of the ones chosen goes with the prompt. */
+  asText?: boolean;
   /** Files of skills that the tool would use but are not in the list, so they are always turned off. */
   unlisted?: string[];
   /** Empty when the tool does not list them. */
@@ -52,22 +56,25 @@ export async function listExtras(tool: ToolId, projectDir: string | null): Promi
   const own = (...dirs: string[]) => readSkills(dirs, "own", null);
   const ofProject = (...dirs: string[]) => (projectDir ? readSkills(dirs.map((d) => join(projectDir, d)), "project", projectDir) : []);
   switch (tool) {
-    case "claude":
+    case "claude": {
+      const plugins = await claudePlugins();
       return {
-        skills: [...(await own(join(claudeDir(), "skills"))), ...(await ofProject(".claude/skills"))],
+        skills: [...(await own(join(claudeDir(), "skills"))), ...plugins.skills, ...(await ofProject(".claude/skills"))],
         agents: [
           ...(await readAgents([join(claudeDir(), "agents")], "own", null)),
+          ...plugins.agents,
           ...(projectDir ? await readAgents([join(projectDir, ".claude/agents")], "project", projectDir) : []),
         ],
         canPickSkills: true,
-        models: [],
+        models: ["fable", "opus", "sonnet", "haiku"], // each one is the latest of its kind
       };
+    }
     case "codex": {
       const own = await codexSkills([join(codexDir(), "skills"), shared()], "own", null);
       const project = projectDir ? await codexSkills([".agents/skills", ".codex/skills"].map((d) => join(projectDir, d)), "project", projectDir) : null;
       return {
         skills: [...own.listed, ...(project?.listed ?? [])],
-        agents: null, canPickSkills: true, models: [],
+        agents: null, canPickSkills: true, models: await codexModels(),
         unlisted: [...own.unlisted, ...(project?.unlisted ?? [])],
       };
     }
@@ -90,7 +97,45 @@ export async function listExtras(tool: ToolId, projectDir: string | null): Promi
       };
     }
     case "local":
-      return NO_EXTRAS;
+      return { ...(await listExtras("claude", projectDir)), models: [], asText: true };
+  }
+}
+
+/** Those of the user's account, best first. Codex saves them each time it asks for them. */
+async function codexModels(): Promise<string[]> {
+  try {
+    const { models } = JSON.parse(await readFile(join(codexDir(), "models_cache.json"), "utf8")) as { models: ({ slug?: unknown; visibility?: unknown; priority?: number } | null)[] };
+    return models
+      .filter((m) => m?.visibility === "list" && typeof m.slug === "string")
+      .sort((a, b) => (a!.priority ?? 0) - (b!.priority ?? 0))
+      .map((m) => m!.slug as string);
+  } catch {
+    return []; // it can be written by hand
+  }
+}
+
+/** Those of the plugins that are installed, even if only for some project: they are read as text, and the plugin stays off. */
+async function claudePlugins(): Promise<{ skills: Extra[]; agents: AgentExtra[] }> {
+  const skills: Extra[] = [];
+  const agents: AgentExtra[] = [];
+  for (const [id, copies] of Object.entries(await installedPlugins())) {
+    const valid = (Array.isArray(copies) ? copies : []).filter((c) => typeof c?.installPath === "string") as { scope?: string; installPath: string }[];
+    const copy = valid.find((c) => c.scope === "user") ?? valid.at(-1);
+    if (!copy) continue;
+    const plugin = id.split("@")[0]!;
+    const named = <T extends Extra>(e: T): T => ({ ...e, name: `${plugin}:${e.name}`, plugin });
+    skills.push(...(await readSkills([join(copy.installPath, "skills")], "own", null)).map(named));
+    agents.push(...(await readAgents([join(copy.installPath, "agents")], "own", null)).map(named));
+  }
+  return { skills, agents };
+}
+
+async function installedPlugins(): Promise<object> {
+  try {
+    const list = JSON.parse(await readFile(join(claudeDir(), "plugins/installed_plugins.json"), "utf8")) as { plugins?: object } | null;
+    return list?.plugins ?? {};
+  } catch {
+    return {}; // there are none, or Claude Code itself complains
   }
 }
 

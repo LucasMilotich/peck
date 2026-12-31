@@ -75,23 +75,30 @@ account. They can read the project, but not edit it. Meanwhile you can keep
 working; closing the window stops them.
 
 The first time, there is a reviewer for each tool you have installed. **Add
-reviewer** adds more, for example several models of OpenCode, and lets you see and
-choose the agents and skills of each tool:
+reviewer** adds more, for example several models of OpenCode. Under each selected
+reviewer you can see and choose its agent and skills, and they are remembered:
 
 | Tool | Agent | Skills |
 |---|---|---|
-| Claude Code | yes | yes, except those of plugins |
+| Claude Code | yes | yes |
 | OpenCode | yes | yes |
 | Codex | no | yes |
 | Gemini CLI | no | you can see yours, but it decides which ones to use |
-| Local server (Ollama, LM Studio…) | no | no |
+| Local server (Ollama, LM Studio…) | the ones of Claude Code | the ones of Claude Code |
 
 - Agents bring their instructions and model. What they can do is up to Peck: their
   own permissions, hooks and MCP servers are not used.
+- A local server gets their instructions as text, with your changes: they take room in
+  the context of the model, which cannot use tools or open the other files of a skill.
+- The ones of your Claude Code plugins are listed too, as `plugin:name`, if the plugin is
+  installed. Peck only uses the ones you choose: the plugin itself stays off.
 - The ones that come with the project start unselected, because the branch you are
   reviewing may have changed them. Read them with **View** before using them.
-- A local server has to be compatible with OpenAI. It only sees the changes. To let
+- A local server has to be compatible with OpenAI. If Ollama or LM Studio are on, Peck
+  finds them and lists their models; for any other, write its address. It only sees the changes. To let
   a local model read the rest of the project, use it through OpenCode.
+- If your session of Claude Code or Codex has expired, **Sign in** opens their page in your
+  browser, and the review goes on when you finish.
 - Your code goes to the provider of each reviewer that you select.
 
 Its comments appear in the diff like yours, with the name of the reviewer. In each one:

@@ -16,8 +16,9 @@ export async function buildCli(dir: string): Promise<Built> {
   await writeFile(join(dir, "ui/index.html"), "<h1>ui</h1>");
   await build({
     entryPoints: ["src/bin.ts"], bundle: true, platform: "node", format: "esm", outfile: bin, logLevel: "silent",
-    banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+    banner: { js: "import { createRequire as requireFrom } from 'node:module'; const require = requireFrom(import.meta.url);" },
   });
+  await build({ entryPoints: ["src/desktop/main.ts"], bundle: true, platform: "node", format: "cjs", external: ["electron"], outfile: join(dir, "desktop.cjs"), logLevel: "silent" });
   await chmod(bin, 0o755);
   return {
     bin,

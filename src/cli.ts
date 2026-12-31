@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { text } from "node:stream/consumers";
 import { parseArgs } from "node:util";
 import { addProject, getToken } from "./core/config";
@@ -5,7 +6,9 @@ import { resolveBaseOrDefault } from "./core/diff";
 import { GitError } from "./core/git";
 import { locateComments, ReviewStore, type LocatedComment } from "./core/reviews";
 import { currentWorktree, findRepo, type Worktree } from "./core/worktrees";
-import { ensureServer, openBrowser, serve, stopServer } from "./server/lifecycle";
+import { installApp } from "./desktop/install";
+import { electronPath, openWindow, rememberTerminal } from "./desktop/launch";
+import { ensureServer, entryPoint, openBrowser, serve, stopServer } from "./server/lifecycle";
 
 export interface Io {
   cwd: string;
@@ -15,7 +18,10 @@ export interface Io {
 }
 
 const HELP = `Usage:
-  review [--no-open]                Open the app in the browser (--no-open only prints the address)
+  review                            Open the app on the current project
+  review --browser                  Open it in the browser instead of its own window
+  review --no-open                  Only start it and print its address
+  review install-app                Add the app to your applications (Dock, Launchpad or menu)
   review stop                       Stop the app
   review comments [--json] [--all]  Show the open comments of this branch (--all adds the resolved ones)
   review reply <id> <text>          Reply to a comment ("-" reads the text from stdin)
@@ -36,13 +42,17 @@ I leave review comments on the changes of this branch with \`review\`.
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
     const [command, ...args] = argv;
-    if (command === undefined || command === "--no-open") {
+    if (command === undefined || command === "--no-open" || command === "--browser") {
       await openApp(argv, io);
       return 0;
     }
     switch (command) {
       case "stop":
         io.out((await stopServer()) ? "App stopped.\n" : "It was not open.\n");
+        return 0;
+      case "install-app":
+        await rememberTerminal();
+        io.out(`App added: ${await installApp(electronPath(), dirname(await entryPoint()))}\n`);
         return 0;
       case "__serve":
         await serve();
@@ -71,12 +81,17 @@ export async function main(argv: string[], io: Io): Promise<number> {
 }
 
 async function openApp(args: string[], io: Io): Promise<void> {
-  const { values } = parseArgs({ args, options: { "no-open": { type: "boolean" } } });
+  const { values } = parseArgs({ args, options: { "no-open": { type: "boolean" }, browser: { type: "boolean" } } });
   const params = new URLSearchParams({ token: await getToken() });
   const worktree = await addCurrentProject(io.cwd);
   if (worktree) params.set("wt", worktree.id);
   const { port } = await ensureServer();
   const url = `http://127.0.0.1:${port}/#${params}`;
+  if (!values["no-open"] && !values.browser) {
+    await rememberTerminal();
+    if (await openWindow(io.cwd, await entryPoint())) return io.out("Review open in its own window.\n");
+    io.out("The window could not open here: using the browser.\n");
+  }
   io.out(`Review open at ${url}\n`);
   if (!values["no-open"]) openBrowser(url);
 }

@@ -63,6 +63,10 @@ sincronizar entre máquinas.
 
 - Los dos paneles se minimizan a una tira; persiste. "Terminal" abre la terminal
   del sistema en la carpeta del worktree (no hay una embebida en la página).
+- App de escritorio con Electron: una sola ventana sobre el mismo servidor local.
+  `review` la abre (`--browser` usa el navegador, que también es el respaldo si
+  la ventana no arranca). Cerrar la ventana apaga el servidor. `review
+  install-app` arma la app en la máquina del usuario, así macOS no la bloquea.
 - La app, la CLI y las instrucciones para el LLM están en inglés.
 - El panel izquierdo filtra proyectos, ramas y worktrees; la lista de archivos
   filtra por nombre o ruta sin sacar archivos del diff.

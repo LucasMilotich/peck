@@ -17,7 +17,7 @@ interface Running {
 
 const stateFile = () => join(configDir(), "server.json");
 const logFile = () => join(configDir(), "server.log");
-const entryPoint = () => realpath(process.argv[1]!);
+export const entryPoint = () => realpath(process.argv[1]!);
 
 /** Changes whenever the installed app does, even if its version number does not. */
 const buildId = async () => String((await stat(await entryPoint())).mtimeMs);
@@ -120,6 +120,7 @@ async function start(): Promise<number> {
 
 /** Runs the server in this process. Started by `start` in the background. */
 export async function serve(): Promise<void> {
+  delete process.env.ELECTRON_RUN_AS_NODE; // only for this process, not for the git and terminals it starts
   const entry = await entryPoint();
   const server = createServer({ token: await getToken(), uiDir: join(dirname(entry), "ui"), version: await buildId() });
   const listen = (port: number) =>

@@ -14,6 +14,8 @@ const launchedWith = readLaunchParams();
 /** Width of a minimized panel. */
 const STRIP = 36;
 
+// The window of the app was asked to show another worktree.
+window.addEventListener("hashchange", () => location.reload());
 window.addEventListener("pagehide", DraftStore.flushAll);
 window.addEventListener("beforeunload", (e) => {
   if (DraftStore.hasFailed()) e.preventDefault(); // there is text that could not be saved

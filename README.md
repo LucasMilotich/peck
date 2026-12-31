@@ -23,15 +23,19 @@ cd ~/code/my-api   # any folder of a repo or worktree
 review
 ```
 
-The browser opens on that worktree and the project is added. The other worktrees
-of the repo show up by themselves. To add another repo, "Add project" opens the
-folder picker of your system (on Linux it uses zenity or kdialog).
+The app opens in its own window on that worktree, and the project is added. The
+first time, it downloads the window (Electron, about 100 MB). Use
+`review --browser` if you prefer the browser.
+
+The other worktrees of the repo show up by themselves. To add another repo, "Add
+project" opens the folder picker of your system (on Linux it uses zenity or
+kdialog).
 
 The **+** next to each project opens any branch, even without a worktree (you see
 its commits, and your folders are not touched), or creates a worktree for an
 existing or new branch. Drag the edges of the panels to change their width;
 double click resets it, and « minimizes the panel. **Terminal** opens your own
-terminal in the folder of the worktree. `review stop` stops the app.
+terminal in the folder of the worktree. Closing the window stops the app.
 
 - **What is compared:** everything you have not pushed, even if you have not
   committed it. If the branch is not on the remote, it is compared against the
@@ -44,6 +48,17 @@ terminal in the folder of the worktree. `review stop` stops the app.
   the mark goes away and the app tells you.
 - **Overview:** every comment of the branch. If the code you commented on
   changed, the comment leaves the diff and stays there with the original code.
+
+### Add it to your applications
+
+```sh
+review install-app
+```
+
+On macOS this creates `~/Applications/Local Review.app`, to open from the Dock,
+Launchpad or Spotlight. On Linux it adds an entry to the applications menu. It
+runs the installed package, so updating the package updates the app. To remove
+it, delete that file.
 
 ## Connect your LLM
 

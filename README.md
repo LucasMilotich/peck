@@ -30,7 +30,8 @@ folder picker of your system (on Linux it uses zenity or kdialog).
 The **+** next to each project opens any branch, even without a worktree (you see
 its commits, and your folders are not touched), or creates a worktree for an
 existing or new branch. Drag the edges of the panels to change their width;
-double click resets it. `review stop` stops the app.
+double click resets it, and « minimizes the panel. **Terminal** opens your own
+terminal in the folder of the worktree. `review stop` stops the app.
 
 - **What is compared:** everything you have not pushed, even if you have not
   committed it. If the branch is not on the remote, it is compared against the

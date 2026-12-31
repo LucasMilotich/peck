@@ -52,10 +52,10 @@ test("expands ~ and explains bad paths", async () => {
 });
 
 test("preferences and token persist", async () => {
-  expect(await getPrefs()).toEqual({ view: "unified", sidebarWidth: 250, filesWidth: 240 });
+  expect(await getPrefs()).toEqual({ view: "unified", sidebarWidth: 250, filesWidth: 240, sidebarCollapsed: false, filesCollapsed: false });
   await setPrefs({ view: "split" });
   await setPrefs({ filesWidth: 300 });
-  expect(await getPrefs()).toEqual({ view: "split", sidebarWidth: 250, filesWidth: 300 });
+  expect(await getPrefs()).toEqual({ view: "split", sidebarWidth: 250, filesWidth: 300, sidebarCollapsed: false, filesCollapsed: false });
   const [a, b] = await Promise.all([getToken(), getToken()]);
   expect(a).toMatch(/^[0-9a-f]{64}$/);
   expect([b, await getToken()]).toEqual([a, a]);

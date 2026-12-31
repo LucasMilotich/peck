@@ -11,6 +11,8 @@ import { Resizer } from "./Resizer";
 import { branchName, Sidebar } from "./Sidebar";
 
 const launchedWith = readLaunchParams();
+/** Width of a minimized panel. */
+const STRIP = 36;
 
 window.addEventListener("pagehide", DraftStore.flushAll);
 window.addEventListener("beforeunload", (e) => {
@@ -57,16 +59,23 @@ export function App() {
     );
 
   return (
-    <div className="app" style={{ "--sidebar": `${prefs.sidebarWidth}px`, "--files": `${prefs.filesWidth}px` } as CSSProperties}>
+    <div className="app" style={{ "--sidebar": `${prefs.sidebarCollapsed ? STRIP : prefs.sidebarWidth}px`, "--files": `${prefs.filesCollapsed ? STRIP : prefs.filesWidth}px` } as CSSProperties}>
       {problem && <p className="banner" role="alert">{problem.message}</p>}
-      <Sidebar projects={projects ?? []} selected={selected} onSelect={select} onChanged={loadProjects} />
-      <Resizer
+      <Sidebar
+        projects={projects ?? []}
+        selected={selected}
+        collapsed={prefs.sidebarCollapsed}
+        onToggle={() => changePrefs({ sidebarCollapsed: !prefs.sidebarCollapsed })}
+        onSelect={select}
+        onChanged={loadProjects}
+      />
+      {!prefs.sidebarCollapsed && <Resizer
         label="Projects width"
         width={prefs.sidebarWidth}
         initial={DEFAULT_PREFS.sidebarWidth}
         onResize={(sidebarWidth) => changePrefs({ sidebarWidth }, false)}
         onDone={(sidebarWidth) => changePrefs({ sidebarWidth })}
-      />
+      />}
       {selected ? (
         <ReviewScreen key={selected} wt={selected} prefs={prefs} onPrefs={changePrefs} onMoved={select} onChanged={loadProjects} />
       ) : (
@@ -164,6 +173,9 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
             <span className="path" title={state.worktree.path}>{state.worktree.path}</span>
           )}
         </div>
+        {state.worktree.kind === "worktree" && (
+          <button title="Open a terminal in this folder" onClick={() => void call("POST", `/wt/${wt}/terminal`).catch((e) => alert(messageOf(e)))}>Terminal</button>
+        )}
         <div className="segmented" role="tablist" aria-label="Review sections">
           <button role="tab" aria-selected={tab === "files"} onClick={() => setTab("files")}>Files ({state.files.length})</button>
           <button role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")}>
@@ -193,14 +205,21 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
           </div>
         ) : (
           <div className="files-pane">
-            <FileList files={state.files} viewed={state.viewed} active={active} onPick={(path) => list.current?.jumpTo(path)} />
-            <Resizer
+            <FileList
+              files={state.files}
+              viewed={state.viewed}
+              active={active}
+              collapsed={prefs.filesCollapsed}
+              onToggle={() => onPrefs({ filesCollapsed: !prefs.filesCollapsed })}
+              onPick={(path) => list.current?.jumpTo(path)}
+            />
+            {!prefs.filesCollapsed && <Resizer
               label="Files width"
               width={prefs.filesWidth}
               initial={DEFAULT_PREFS.filesWidth}
               onResize={(filesWidth) => onPrefs({ filesWidth }, false)}
               onDone={(filesWidth) => onPrefs({ filesWidth })}
-            />
+            />}
             <DiffList ref={list} wt={wt} state={state} view={view} onActive={setActive} />
           </div>
         )}

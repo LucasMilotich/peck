@@ -4,6 +4,7 @@ import type { Worktree } from "../core/worktrees";
 import type { ProjectSummary, WorktreeSummary } from "../server/api";
 import type { PickedFolder } from "../server/folder-picker";
 import { call, messageOf } from "./api";
+import { PanelHead } from "./PanelHead";
 import { matches, Search } from "./Search";
 
 export const branchName = (w: Worktree) => w.branch ?? `no branch${w.head ? ` (${w.head.slice(0, 7)})` : ""}`;
@@ -12,11 +13,13 @@ export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 
 interface Props {
   projects: ProjectSummary[];
   selected: string | null;
+  collapsed: boolean;
+  onToggle(): void;
   onSelect(wt: string | null): void;
   onChanged(): Promise<void>;
 }
 
-export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
+export function Sidebar({ projects, selected, collapsed, onToggle, onSelect, onChanged }: Props) {
   /** Project whose "add branch or worktree" dialog is open. */
   const [adding, setAdding] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -47,7 +50,10 @@ export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
 
   return (
     <nav className="sidebar" aria-label="Projects">
-      {projects.length > 0 && <Search label="Search projects and branches" value={search} onChange={setSearch} />}
+      <PanelHead name="Projects" collapsed={collapsed} onToggle={onToggle}>
+        {projects.length > 0 && <Search label="Search projects and branches" value={search} onChange={setSearch} />}
+      </PanelHead>
+      {!collapsed && <>
       <div className="projects">
         {projects.length > 0 && shown.length === 0 && <p className="note no-match">Nothing matches.</p>}
         {shown.map((p) => (
@@ -92,6 +98,7 @@ export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
         ))}
       </div>
       <AddProject onAdded={onChanged} />
+      </>}
     </nav>
   );
 }

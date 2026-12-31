@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChangedFile, FileStatus } from "../core/diff";
+import { PanelHead } from "./PanelHead";
 import { matches, Search } from "./Search";
 import { plural } from "./Sidebar";
 
@@ -14,14 +15,16 @@ interface Props {
   files: ChangedFile[];
   viewed: string[];
   active: string | null;
+  collapsed: boolean;
+  onToggle(): void;
   onPick(path: string): void;
 }
 
-export function FileList({ files, viewed, active, onPick }: Props) {
+export function FileList({ files, viewed, active, collapsed, onToggle, onPick }: Props) {
   const current = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     current.current?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+  }, [active, collapsed]);
   const total = files.reduce((sum, f) => ({ add: sum.add + f.additions, del: sum.del + f.deletions }), { add: 0, del: 0 });
 
   const read = new Set(viewed);
@@ -30,8 +33,10 @@ export function FileList({ files, viewed, active, onPick }: Props) {
 
   return (
     <nav className="file-list" aria-label="Changed files">
-      <Search label="Search files" value={search} onChange={setSearch} onEnter={() => shown[0] && onPick(shown[0].path)} />
-      <div className="file-scroll">
+      <PanelHead name="Files" collapsed={collapsed} onToggle={onToggle}>
+        <Search label="Search files" value={search} onChange={setSearch} onEnter={() => shown[0] && onPick(shown[0].path)} />
+      </PanelHead>
+      {!collapsed && <div className="file-scroll">
       <p className="summary">
         {plural(files.length, "file", "files")} <Stats add={total.add} del={total.del} />
         <span className="progress">{viewed.length} of {files.length} read</span>
@@ -51,7 +56,7 @@ export function FileList({ files, viewed, active, onPick }: Props) {
           </button>
         );
       })}
-      </div>
+      </div>}
     </nav>
   );
 }

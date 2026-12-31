@@ -1,10 +1,13 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { access, mkdir, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { join } from "node:path";
 import { Readable } from "node:stream";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { main } from "../src/cli";
 import { addProject } from "../src/core/config";
+import { ReviewStore } from "../src/core/reviews";
 import { currentWorktree } from "../src/core/worktrees";
 import { makeRepo, type TestRepo } from "./helpers/repo";
 import { startServer, TOKEN, type TestServer } from "./helpers/server";
@@ -304,4 +307,32 @@ test("a file marked as read stays so until its content changes", async () => {
   expect((await seen()).viewed).toEqual(["a.ts"]);
   await server.call("PUT", `${wt}/viewed`, { path: "a.ts", viewed: false });
   expect(await seen()).toEqual({ viewed: [], changedSinceViewed: [] });
+});
+
+test("a branch without a worktree has no folder to open a terminal in", async () => {
+  await repo.git("branch", "feat");
+  const { body } = await server.call("POST", `/api/projects/${await projectId()}/branches`, { name: "feat" });
+  expect(await server.call("POST", `/api/wt/${body.id}/terminal`)).toMatchObject({ status: 400, body: { error: expect.stringContaining("no worktree") } });
+  expect((await server.call("PUT", "/api/prefs", { filesCollapsed: "yes" })).status).toBe(400);
+});
+
+test("a reply saved while the state is being read is not missed", async () => {
+  const comment = { path: "a.ts", side: "new", startLine: 2, endLine: 2, body: "?", expectedCode: ["const b = 3"] };
+  await repo.write("a.ts", "const a = 1\nconst b = 3\n");
+  const { id } = (await server.call("POST", `${wt}/comments`, comment)).body;
+  const { repo: r, worktree } = await currentWorktree(repo.dir);
+  const store = new ReviewStore(r, worktree);
+  // A git that takes its time to say what changed: the reply arrives meanwhile.
+  const bin = join(repo.dir, "../bin");
+  await mkdir(bin);
+  const real = (await promisify(execFile)("which", ["git"])).stdout.trim();
+  await writeFile(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" status "*) touch "${bin}/asked"; sleep 0.4;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  const reading = server.call("GET", wt);
+  await vi.waitFor(() => access(join(bin, "asked")), { interval: 10 });
+  await store.reply(id, "llm", "done");
+  const seen = (await reading).body;
+  const { version } = (await server.call("GET", `${wt}/version`)).body;
+  // Either it is already there, or the page will notice that something changed.
+  expect(seen.comments[0].messages.length === 2 || version !== seen.version).toBe(true);
 });

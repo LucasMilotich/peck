@@ -123,7 +123,7 @@ test("adds a project with the folder picker of the system", async () => {
   await page.route("**/pick-folder", (r) => r.fulfill({ json: answer }));
   await add.click();
   await expect.poll(() => add.isEnabled()).toBe(true);
-  expect(await headings.count()).toBe(1);
+  await expect.poll(() => headings.count()).toBe(1);
   expect(await page.getByLabel("Repo folder").count()).toBe(0);
   answer = { status: "picked", path: tmp };
   await add.click();
@@ -256,7 +256,7 @@ test("opens a branch and creates worktrees from the project", async () => {
   await add.click();
   await dialog.getByLabel("Branch").fill("solo");
   await dialog.getByRole("button", { name: "View feat/solo" }).click();
-  await file(page, "solo.ts").getByText("solo").waitFor();
+  await file(page, "solo.ts").getByText("solo", { exact: true }).waitFor();
   await nav.getByRole("button", { name: /^feat\/solo/ }).waitFor();
   await waitText(page, "no worktree");
 
@@ -327,12 +327,13 @@ test("filters the file list by name or path, and Enter goes to the first match",
   const { page } = await browser.open(repo.dir);
   const list = page.getByRole("navigation", { name: "Changed files" });
   const search = list.getByRole("searchbox", { name: "Search files" });
-  const shown = () => list.locator("button[title]").evaluateAll((all) => all.map((b) => b.getAttribute("title")));
+  const shown = () => list.locator(".file-scroll button").evaluateAll((all) => all.map((b) => b.getAttribute("title")));
   await expect.poll(shown).toHaveLength(3);
   await search.fill("Users");
   expect(await shown()).toEqual(["src/api/users.ts", "src/ui/users.tsx"]);
   await search.fill("ui zeta");
   expect(await shown()).toEqual(["src/ui/zeta.ts"]);
+  expect((await search.boundingBox())!.width).toBeGreaterThan(150);
   expect(await page.locator("section.file").count()).toBe(3); // the diff still has every file
   await search.press("Enter");
   await expect.poll(() => list.locator("[aria-current=true]").getAttribute("title")).toBe("src/ui/zeta.ts");
@@ -340,4 +341,51 @@ test("filters the file list by name or path, and Enter goes to the first match",
   await list.getByText("No file matches").waitFor();
   await search.press("Escape");
   expect(await shown()).toHaveLength(3);
+});
+
+test("panels can be minimized and stay that way", async () => {
+  await repo.write("b.ts", "const b = 1;\n");
+  const { page } = await browser.open(repo.dir);
+  await file(page, "b.ts").waitFor();
+  const width = async (name: string) => (await page.getByRole("navigation", { name }).boundingBox())!.width;
+  const diff = async () => (await file(page, "b.ts").boundingBox())!.width;
+  const before = [await width("Projects"), await width("Changed files"), await diff()];
+  await page.getByRole("button", { name: "Minimize projects" }).click();
+  await page.getByRole("button", { name: "Minimize files" }).click();
+  await expect.poll(() => width("Projects")).toBeLessThan(45);
+  expect(await width("Changed files")).toBeLessThan(45);
+  expect(await diff()).toBeGreaterThan(before[2]! + 350);
+  expect(await page.getByRole("separator").count()).toBe(0);
+  await page.waitForTimeout(300);
+  await page.reload();
+  await expect.poll(() => width("Projects")).toBeLessThan(45);
+  await expect.poll(() => width("Changed files")).toBeLessThan(45);
+  await page.getByRole("button", { name: "Show projects" }).click();
+  await page.getByRole("button", { name: "Show files" }).click();
+  expect([await width("Projects"), await width("Changed files"), await diff()]).toEqual(before);
+});
+
+test("opens a terminal in the worktree, and says when it could not", async () => {
+  const { page } = await browser.open(repo.dir);
+  const asked: string[] = [];
+  let status = 200;
+  await page.route("**/terminal", (r) => {
+    asked.push(r.request().method());
+    return r.fulfill({ status, json: status === 200 ? null : { error: "We could not open a terminal." } });
+  });
+  const button = page.getByRole("button", { name: "Terminal" });
+  await button.click();
+  await expect.poll(() => asked).toEqual(["POST"]);
+  status = 500;
+  const dialog = page.waitForEvent("dialog");
+  const click = button.click();
+  const shown = await dialog;
+  expect(shown.message()).toContain("could not open a terminal");
+  await shown.accept();
+  await click;
+  await repo.git("branch", "feat");
+  await page.getByRole("button", { name: "Add branch or worktree to repo" }).click();
+  await page.getByRole("button", { name: "View feat" }).click();
+  await page.getByRole("heading", { name: "feat" }).waitFor();
+  expect(await button.count()).toBe(0);
 });

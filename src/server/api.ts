@@ -16,6 +16,7 @@ import {
 } from "../core/worktrees";
 import { highlight, type Token } from "../highlight";
 import { pickFolder } from "./folder-picker";
+import { openTerminal } from "./terminal";
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -156,23 +157,25 @@ export function createApi(appVersion: string) {
   }
 
   async function state(ctx: Context): Promise<ReviewState> {
-    const versions = await versionOf(ctx); // taken first, so a later change is always noticed
+    // The version goes first and the review is read after it: whatever changes meanwhile is either shown or noticed later.
+    const versions = await versionOf(ctx);
+    const review = await ctx.store.load();
     const files = await filesAt(ctx, versions.filesVersion);
     const [branches, comments] = await Promise.all([
       listBranches(ctx.wt),
-      locateComments(ctx.wt, ctx.base, ctx.review.comments, files),
+      locateComments(ctx.wt, ctx.base, review.comments, files),
     ]);
     const viewed: string[] = [];
     const changedSinceViewed: string[] = [];
-    const marks = new Map(Object.entries(ctx.review.viewed ?? {}));
+    const marks = new Map(Object.entries(review.viewed ?? {}));
     for (const file of files) {
       const mark = marks.get(file.path);
       if (mark) (mark === (await fingerprint(ctx.wt, file)) ? viewed : changedSinceViewed).push(file.path);
     }
     return {
       viewed, changedSinceViewed,
-      reviewKey: reviewKey(ctx.wt), worktree: ctx.wt, base: ctx.base, chosenBase: ctx.review.base, baseError: ctx.baseError,
-      branches, files, comments, drafts: ctx.review.drafts, ...versions,
+      reviewKey: reviewKey(ctx.wt), worktree: ctx.wt, base: ctx.base, chosenBase: review.base, baseError: ctx.baseError,
+      branches, files, comments, drafts: review.drafts, ...versions,
     };
   }
 
@@ -258,6 +261,9 @@ export function createApi(appVersion: string) {
         return { version: (await versionOf(ctx)).version };
       case "GET file":
         return openHighlighted(ctx, url.searchParams.get("path") ?? "");
+      case "POST terminal":
+        if (ctx.wt.kind === "branch") throw new HttpError(400, "This branch has no worktree: there is no folder to open.");
+        return openTerminal(ctx.wt.path);
       case "PUT base": {
         const ref = body.ref === null ? null : string(body, "ref");
         if (ref !== null) await resolveBase(ctx.wt, ref);
@@ -331,6 +337,12 @@ function parsePrefs(body: Fields): Partial<Prefs> {
     const value = body[name];
     if (value === undefined) continue;
     if (typeof value !== "number" || !(value >= 100 && value <= 2_000)) throw new HttpError(400, `"${name}" is not a valid width.`);
+    prefs[name] = value;
+  }
+  for (const name of ["sidebarCollapsed", "filesCollapsed"] as const) {
+    const value = body[name];
+    if (value === undefined) continue;
+    if (typeof value !== "boolean") throw new HttpError(400, `"${name}" must be true or false.`);
     prefs[name] = value;
   }
   return prefs;

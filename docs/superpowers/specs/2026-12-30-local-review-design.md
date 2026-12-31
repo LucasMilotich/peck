@@ -61,6 +61,8 @@ sincronizar entre máquinas.
 - Un archivo marcado como leído se colapsa. La marca guarda la huella de lo que
   estaba en pantalla: si cambia cualquiera de los dos lados, se desmarca.
 
+- Los dos paneles se minimizan a una tira; persiste. "Terminal" abre la terminal
+  del sistema en la carpeta del worktree (no hay una embebida en la página).
 - La app, la CLI y las instrucciones para el LLM están en inglés.
 - El panel izquierdo filtra proyectos, ramas y worktrees; la lista de archivos
   filtra por nombre o ruta sin sacar archivos del diff.

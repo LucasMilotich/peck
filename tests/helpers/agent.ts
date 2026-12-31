@@ -1,6 +1,9 @@
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { vi } from "vitest";
+import { SYSTEM_FOLDERS } from "../../src/server/tools";
+
+SYSTEM_FOLDERS.length = 0; // not the tools of whoever runs the tests
 
 /** Puts a fake LLM tool first in the PATH, and hides the real ones. `script` is Node code that has the prompt in `prompt`. */
 export async function fakeAgent(dir: string, name: string, script: string): Promise<void> {

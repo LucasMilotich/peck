@@ -27,10 +27,13 @@ export async function listTools(): Promise<(Tool & { installed: boolean })[]> {
   return [...tools, { id: "local", name: "Local server", installed: true }];
 }
 
+/** Where package managers leave them, for all the users. */
+export const SYSTEM_FOLDERS = ["/opt/homebrew/bin", "/usr/local/bin"];
+
 /** An app opened from the dock may not have in its PATH the folders where these tools are installed. */
 export const folders = () => [
   ...(process.env.PATH ?? "").split(delimiter).filter(Boolean),
-  ...[".local/bin", ".claude/local", ".opencode/bin"].map((d) => join(homedir(), d)), "/opt/homebrew/bin", "/usr/local/bin",
+  ...[".local/bin", ".claude/local", ".opencode/bin"].map((d) => join(homedir(), d)), ...SYSTEM_FOLDERS,
 ];
 
 export async function locate(command: string): Promise<string | null> {

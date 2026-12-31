@@ -38,6 +38,8 @@ export interface Review {
   base: string | null;
   comments: Comment[];
   drafts: Draft[];
+  /** Files marked as read, with the fingerprint of what was read. */
+  viewed?: Record<string, string>;
 }
 
 export interface LocatedComment extends Comment {
@@ -128,6 +130,16 @@ export class ReviewStore {
     });
   }
 
+  /** `fingerprint` null removes the mark. */
+  async setViewed(path: string, fingerprint: string | null): Promise<void> {
+    await this.update((r) => {
+      const viewed = new Map(Object.entries(r.viewed ?? {}));
+      if (fingerprint === null) viewed.delete(path);
+      else viewed.set(path, fingerprint);
+      return { ...r, viewed: Object.fromEntries(viewed) };
+    });
+  }
+
   private update(fn: (r: Review) => Review): Promise<Review> {
     return updateJson(this.file, this.empty, fn);
   }
@@ -166,7 +178,7 @@ export async function locateComments(wt: Worktree, base: Base, comments: Comment
       const file = changed.find((f) => f.path === original) ?? changed.find((f) => f.oldPath === original);
       const path = file?.path ?? original;
       const lines = await linesOf(`${side}:${path}`, () =>
-        side === "new" ? worktreeLines(wt, path) : baseLines(wt, base, file?.oldPath ?? path),
+        side === "old" ? committedLines(wt, base.commit, file?.oldPath ?? path) : wt.kind === "branch" ? committedLines(wt, wt.head!, path) : worktreeLines(wt, path),
       );
       const found = relocate(c.anchor, lines);
       return { ...c, path, startLine: found?.startLine ?? null, endLine: found?.endLine ?? null, outdated: !found };
@@ -181,9 +193,9 @@ async function worktreeLines(wt: Worktree, path: string): Promise<string[]> {
   return toLines(await readWorktreeFile(wt, path).catch(() => null));
 }
 
-async function baseLines(wt: Worktree, base: Base, path: string): Promise<string[]> {
+async function committedLines(wt: Worktree, commit: string, path: string): Promise<string[]> {
   try {
-    const sha = (await gitText(wt.path, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base.commit}:${path}`])).trim();
+    const sha = (await gitText(wt.path, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${commit}:${path}`])).trim();
     return toLines(await readBlob(wt, sha));
   } catch (e) {
     if (e instanceof GitError) return [];

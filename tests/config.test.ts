@@ -22,7 +22,7 @@ test("two worktrees of a repo are one project", async () => {
   await repo.git("worktree", "add", "-q", "-b", "feat", "../linked");
   const added = await addProject(repo.dir);
   await addProject(join(repo.dir, "../linked"));
-  expect(await listProjects()).toEqual([{ id: added.id, commonDir: join(repo.dir, ".git"), name: "repo", available: true }]);
+  expect(await listProjects()).toEqual([{ id: added.id, commonDir: join(repo.dir, ".git"), name: "repo", available: true, branches: [] }]);
 });
 
 test("removing a project keeps its comments", async () => {
@@ -52,9 +52,10 @@ test("expands ~ and explains bad paths", async () => {
 });
 
 test("preferences and token persist", async () => {
-  expect(await getPrefs()).toEqual({ view: "unified" });
+  expect(await getPrefs()).toEqual({ view: "unified", sidebarWidth: 250, filesWidth: 240 });
   await setPrefs({ view: "split" });
-  expect(await getPrefs()).toEqual({ view: "split" });
+  await setPrefs({ filesWidth: 300 });
+  expect(await getPrefs()).toEqual({ view: "split", sidebarWidth: 250, filesWidth: 300 });
   const [a, b] = await Promise.all([getToken(), getToken()]);
   expect(a).toMatch(/^[0-9a-f]{64}$/);
   expect([b, await getToken()]).toEqual([a, a]);

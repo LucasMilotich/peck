@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { lstat, mkdtemp, readFile as fsRead, readlink, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { git, GitError, gitText } from "./git";
 import type { Worktree } from "./worktrees";
 
@@ -23,6 +26,8 @@ export interface ChangedFile {
   binary: boolean;
   kind: "file" | "symlink" | "submodule";
   oldSha: string | null;
+  /** Only known for committed content. */
+  newSha: string | null;
 }
 
 /** A block of changed lines, without context. With zero lines, `start` is the line before the block. */
@@ -49,9 +54,9 @@ export function splitLines(text: string): string[] {
 }
 
 /** Returns trimmed output, or null when git says there is no such thing. */
-async function query(wt: Worktree, args: string[]): Promise<string | null> {
+async function query(cwd: string, args: string[]): Promise<string | null> {
   try {
-    return (await gitText(wt.path, args)).trim() || null;
+    return (await gitText(cwd, args)).trim() || null;
   } catch (e) {
     if (e instanceof GitError && e.code !== null) return null;
     throw e;
@@ -59,14 +64,14 @@ async function query(wt: Worktree, args: string[]): Promise<string | null> {
 }
 
 const commitOf = (wt: Worktree, ref: string) =>
-  query(wt, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`]);
+  query(wt.path, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`]);
 
 export async function resolveBase(wt: Worktree, chosen: string | null): Promise<Base> {
   const against = async (ref: string, reason: Base["reason"]): Promise<Base | null> => {
     const commit = await commitOf(wt, ref);
     if (!commit) return null;
     // Unrelated histories have no merge base: compare directly.
-    return { ref, reason, commit: (wt.head && (await query(wt, ["merge-base", "HEAD", commit]))) || commit };
+    return { ref, reason, commit: (wt.head && (await query(wt.path, ["merge-base", wt.head, commit]))) || commit };
   };
 
   if (chosen !== null) {
@@ -75,18 +80,24 @@ export async function resolveBase(wt: Worktree, chosen: string | null): Promise<
     return base;
   }
   if (wt.head) {
-    const symbolic = (ref: string) => query(wt, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", ref]);
-    const upstream = wt.branch && (await symbolic(`${wt.branch}@{upstream}`));
+    const upstream = wt.branch && (await symbolicName(wt.path, `${wt.branch}@{upstream}`));
     const base = upstream && (await against(upstream, "upstream"));
     if (base) return base;
-    const candidates = [await symbolic("origin/HEAD"), "main", "master"];
-    for (const ref of candidates) {
-      const main = ref && (await against(ref, "main"));
-      if (main) return main;
-    }
+    const main = await mainBranch(wt.path);
+    const mainBase = main && (await against(main, "main"));
+    if (mainBase) return mainBase;
   }
   const emptyTree = await gitText(wt.path, ["hash-object", "-t", "tree", "/dev/null"]);
   return { ref: null, commit: emptyTree.trim(), reason: "empty" };
+}
+
+const symbolicName = (cwd: string, ref: string) => query(cwd, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", ref]);
+
+/** The branch that others start from: the default one of the remote, main or master. */
+export async function mainBranch(cwd: string): Promise<string | null> {
+  for (const ref of [await symbolicName(cwd, "origin/HEAD"), "main", "master"])
+    if (ref && (await query(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]))) return ref;
+  return null;
 }
 
 /** Like resolveBase, but a chosen base that no longer exists falls back to the automatic one. */
@@ -114,6 +125,10 @@ const DIFF = [
 ];
 
 export async function listFiles(wt: Worktree, base: Base): Promise<ChangedFile[]> {
+  if (wt.kind === "branch") {
+    const diff = await gitText(wt.path, [...DIFF, "--raw", "--numstat", "-z", base.commit, wt.head!, "--"]);
+    return sorted(parseChanges(diff).files);
+  }
   const [diff, untracked] = await Promise.all([
     gitText(wt.path, [...DIFF, "--raw", "--numstat", "-z", base.commit, "--"]),
     gitText(wt.path, ["ls-files", "--others", "--exclude-standard", "-z"]),
@@ -131,8 +146,10 @@ export async function listFiles(wt: Worktree, base: Base): Promise<ChangedFile[]
       else files.set(file.path, file);
     }
   }
-  return [...files.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return sorted(files);
 }
+
+const sorted = (files: Map<string, ChangedFile>) => [...files.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
 /** Parses `git diff --raw --numstat -z`: every raw entry comes first, then every numstat entry. */
 function parseChanges(out: string): { files: Map<string, ChangedFile>; suspects: ChangedFile[] } {
@@ -141,7 +158,7 @@ function parseChanges(out: string): { files: Map<string, ChangedFile>; suspects:
   const tokens = out.split("\0");
   let i = 0;
   while (tokens[i]?.startsWith(":")) {
-    const [oldMode, newMode, oldSha, , status] = tokens[i++]!.slice(1).split(" ") as [string, string, string, string, string];
+    const [oldMode, newMode, oldSha, newSha, status] = tokens[i++]!.slice(1).split(" ") as [string, string, string, string, string];
     const first = tokens[i++]!;
     const moved = status[0] === "R" || status[0] === "C";
     const path = moved ? tokens[i++]! : first;
@@ -156,6 +173,7 @@ function parseChanges(out: string): { files: Map<string, ChangedFile>; suspects:
       binary: false,
       kind: mode === "160000" ? "submodule" : mode === "120000" ? "symlink" : "file",
       oldSha: /^0+$/.test(oldSha) ? null : oldSha,
+      newSha: /^0+$/.test(newSha) ? null : newSha,
     };
     files.set(path, file);
     if (status === "M" && oldMode === newMode && file.kind === "file") sameMode.add(file);
@@ -183,7 +201,7 @@ async function sameContent(wt: Worktree, files: ChangedFile[]): Promise<string[]
   const same: string[] = [];
   for (let i = 0; i < files.length; i += 100) {
     const batch = files.slice(i, i + 100);
-    const hashes = await query(wt, ["hash-object", "--", ...batch.map((f) => f.path)]);
+    const hashes = await query(wt.path, ["hash-object", "--", ...batch.map((f) => f.path)]);
     hashes?.split("\n").forEach((sha, k) => sha === batch[k]!.oldSha && same.push(batch[k]!.path));
   }
   return same;
@@ -205,6 +223,7 @@ async function describeUntracked(wt: Worktree, listed: string): Promise<ChangedF
     binary: false,
     kind: "file",
     oldSha: null,
+    newSha: null,
   };
   if (listed.endsWith("/")) return { ...file, kind: "submodule" };
   try {
@@ -233,13 +252,31 @@ export async function readFile(wt: Worktree, base: Base, path: string, files?: C
   if (file.kind === "submodule") return omit("submodule");
   if (file.binary) return omit("binary");
   const oldContent = file.oldSha ? await readBlob(wt, file.oldSha) : null;
-  const newContent = file.status === "deleted" ? null : await readWorktreeFile(wt, path);
+  const newContent = file.status === "deleted" ? null : await readNew(wt, file);
   if (oldContent === "large" || newContent === "large") return omit("large");
   if ((oldContent && isBinary(oldContent)) || (newContent && isBinary(newContent))) return omit("binary");
 
   const oldText = oldContent?.toString("utf8") ?? null;
   const newText = newContent?.toString("utf8") ?? null;
   return { file, oldText, newText, omitted: null, hunks: await findHunks(oldText, newText) };
+}
+
+async function readNew(wt: Worktree, file: ChangedFile): Promise<Buffer | "large" | null> {
+  if (wt.kind === "worktree") return readWorktreeFile(wt, file.path);
+  return file.newSha ? readBlob(wt, file.newSha) : null;
+}
+
+/** Identifies what a reviewer sees of a file: it changes when either side does. */
+export async function fingerprint(wt: Worktree, file: ChangedFile): Promise<string> {
+  const hash = createHash("sha256").update(`${file.kind}\0${file.oldSha}\0${file.status === "deleted"}\0`);
+  if (file.status !== "deleted") {
+    const full = join(wt.path, file.path);
+    if (file.kind === "submodule") hash.update(file.newSha ?? (await query(full, ["rev-parse", "HEAD"]).catch(() => null)) ?? "");
+    else if (wt.kind === "branch") hash.update(file.newSha ? await git(wt.path, ["cat-file", "blob", file.newSha]) : "");
+    else if (file.kind === "symlink") hash.update(await readlink(full).catch(() => ""));
+    else await pipeline(createReadStream(full), hash, { end: false }).catch(() => {});
+  }
+  return hash.digest("hex").slice(0, 32);
 }
 
 export async function readBlob(wt: Worktree, sha: string): Promise<Buffer | "large"> {

@@ -1,10 +1,11 @@
-import { useEffect, useState, type Ref } from "react";
-import type { Prefs } from "../core/config";
+import { useContext, useEffect, useState, type Ref } from "react";
+import type { Prefs } from "../core/prefs";
 import type { ChangedFile } from "../core/diff";
 import type { LocatedComment } from "../core/reviews";
 import type { OpenedFile } from "../server/api";
 import { call, messageOf } from "./api";
 import { Diff } from "./Diff";
+import { ReviewContext } from "./drafts";
 import { Stats } from "./FileList";
 import type { Reveal } from "./rows";
 import { plural } from "./Sidebar";
@@ -22,13 +23,20 @@ interface Props {
   near: boolean;
   /** Comments that have a line in this file. */
   comments: LocatedComment[];
+  viewed: boolean;
+  /** It was marked as read, and then it changed. */
+  changedSinceViewed: boolean;
   /** Thread the user asked to see. A new object each time. */
   focus: { id: string | null } | null;
   onCollapse(): void;
 }
 
-export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, focus, onCollapse }: Props) {
-  const [collapsed, setCollapsed] = useState(false);
+export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, viewed, changedSinceViewed, focus, onCollapse }: Props) {
+  const { drafts, reload } = useContext(ReviewContext)!;
+  /** What the user just chose, until the server confirms it. */
+  const [marking, setMarking] = useState<boolean | null>(null);
+  const read = marking ?? viewed;
+  const [collapsed, setCollapsed] = useState(read);
   const [forced, setForced] = useState(false);
   const [full, setFull] = useState(false);
   const [revealed, setRevealed] = useState<Reveal[]>([]);
@@ -62,6 +70,7 @@ export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, fo
     };
   }, [wanted, wt, file.path, filesVersion, attempt]);
 
+  useEffect(() => setCollapsed(read), [read]);
   useEffect(() => {
     if (!focus) return;
     setCollapsed(false);
@@ -74,6 +83,20 @@ export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, fo
     setCollapsed(!collapsed);
   };
 
+  const mark = async (next: boolean) => {
+    if (next && !collapsed) onCollapse();
+    setMarking(next);
+    try {
+      // The fingerprint says what was on screen, in case the file has just changed.
+      const body = { path: file.path, viewed: next, fingerprint: content?.fingerprint ?? null };
+      await call("PUT", `/wt/${wt}/viewed`, body, { reviewKey: drafts.reviewKey });
+      await reload();
+    } catch (e) {
+      alert(messageOf(e));
+    }
+    setMarking(null);
+  };
+
   return (
     <section className="file" ref={ref} data-path={file.path} aria-label={file.path}>
       <header>
@@ -82,10 +105,15 @@ export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, fo
         </button>
         <h3>{file.oldPath && <><span className="old-path">{file.oldPath}</span> → </>}{file.path}</h3>
         {open > 0 && <span className="tag">{plural(open, "comentario", "comentarios")}</span>}
+        {changedSinceViewed && !read && <span className="tag changed">Cambió desde que lo leíste</span>}
         <Stats add={file.additions} del={file.deletions} />
         {content && !content.omitted && !collapsed && !held && file.status !== "added" && file.status !== "deleted" && (
           <button className="quiet" onClick={() => setFull(!full)}>{full ? "Solo cambios" : "Archivo completo"}</button>
         )}
+        <label className="viewed">
+          <input type="checkbox" checked={read} disabled={marking !== null} onChange={(e) => void mark(e.target.checked)} />
+          Leído
+        </label>
       </header>
       {collapsed ? null : held ? (
         <p className="message">

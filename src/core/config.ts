@@ -5,21 +5,20 @@ import { isAbsolute, join } from "node:path";
 import { GitError } from "./git";
 import { readJson, updateJson } from "./json-store";
 import { findRepo, shortHash, type Repo } from "./worktrees";
-
-export interface Prefs {
-  view: "unified" | "split";
-}
+import { DEFAULT_PREFS, type Prefs } from "./prefs";
 
 export interface Project extends Repo {
   available: boolean;
+  /** Branches to show even though they have no worktree. */
+  branches: string[];
 }
 
 interface Config {
-  projects: { commonDir: string; name: string }[];
-  prefs: Prefs;
+  projects: { commonDir: string; name: string; branches?: string[] }[];
+  prefs: Partial<Prefs>;
 }
 
-const DEFAULTS: Config = { projects: [], prefs: { view: "unified" } };
+const DEFAULTS: Config = { projects: [], prefs: {} };
 
 export function configDir(): string {
   return process.env.LOCAL_REVIEW_HOME || join(homedir(), ".config", "local-review");
@@ -30,11 +29,13 @@ const isDirectory = (path: string) => stat(path).then((s) => s.isDirectory(), ()
 
 export async function listProjects(): Promise<Project[]> {
   const { projects } = await readJson(configFile(), DEFAULTS);
-  return Promise.all(projects.map(async (p) => ({ id: shortHash(p.commonDir), ...p, available: await isDirectory(p.commonDir) })));
+  return Promise.all(projects.map(async (p) => ({ id: shortHash(p.commonDir), ...p, branches: p.branches ?? [], available: await isDirectory(p.commonDir) })));
 }
 
+export const expandHome = (path: string) => path.trim().replace(/^~(?=\/|$)/, homedir());
+
 export async function addProject(input: string): Promise<Repo> {
-  const path = input.trim().replace(/^~(?=\/|$)/, homedir());
+  const path = expandHome(input);
   if (!isAbsolute(path)) throw new Error("Escribí la ruta completa de la carpeta, por ejemplo ~/code/mi-api.");
   if (!(await isDirectory(path))) throw new Error(`No existe la carpeta ${path}.`);
   const repo = await findRepo(path).catch((e) => {
@@ -52,12 +53,24 @@ export async function removeProject(id: string): Promise<void> {
   await updateJson(configFile(), DEFAULTS, (c) => ({ ...c, projects: c.projects.filter((p) => shortHash(p.commonDir) !== id) }));
 }
 
-export async function getPrefs(): Promise<Prefs> {
-  return (await readJson(configFile(), DEFAULTS)).prefs;
+/** Shows or hides a branch that has no worktree. */
+export async function setBranchShown(projectId: string, name: string, shown: boolean): Promise<void> {
+  await updateJson(configFile(), DEFAULTS, (c) => ({
+    ...c,
+    projects: c.projects.map((p) => {
+      if (shortHash(p.commonDir) !== projectId) return p;
+      const others = (p.branches ?? []).filter((b) => b !== name);
+      return { ...p, branches: shown ? [...others, name] : others };
+    }),
+  }));
 }
 
-export async function setPrefs(prefs: Prefs): Promise<void> {
-  await updateJson(configFile(), DEFAULTS, (c) => ({ ...c, prefs }));
+export async function getPrefs(): Promise<Prefs> {
+  return { ...DEFAULT_PREFS, ...(await readJson(configFile(), DEFAULTS)).prefs };
+}
+
+export async function setPrefs(prefs: Partial<Prefs>): Promise<void> {
+  await updateJson(configFile(), DEFAULTS, (c) => ({ ...c, prefs: { ...c.prefs, ...prefs } }));
 }
 
 /** Shared secret between the CLI, the server and the browser. Created on first use. */

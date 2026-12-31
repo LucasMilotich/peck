@@ -145,7 +145,8 @@ test("stores drafts, base and preferences", async () => {
   });
   expect((await server.call("PUT", `${wt}/base`, { ref: "nope" })).status).toBe(400);
   await server.call("PUT", "/api/prefs", { view: "split" });
-  expect((await server.call("GET", "/api/prefs")).body).toEqual({ view: "split" });
+  expect((await server.call("GET", "/api/prefs")).body).toMatchObject({ view: "split" });
+  expect((await server.call("PUT", "/api/prefs", { sidebarWidth: -5 })).status).toBe(400);
 });
 
 test("falls back to the automatic base when the chosen one disappears", async () => {
@@ -205,4 +206,102 @@ test("writes from a page that still shows another branch never land on the curre
   await repo.git("switch", "-q", "main");
   expect((await server.call("GET", wt)).body.drafts).toMatchObject([{ body: "de main" }]);
   expect((await server.call("PUT", `${wt}/drafts`, { key: "k", body: "x", anchor: null }, { "x-review-key": "../../x" })).status).toBe(400);
+});
+
+const projectId = async () => (await server.call("GET", "/api/projects")).body[0].id as string;
+
+test("reviews a branch that has no worktree, from its commits only", async () => {
+  await repo.git("stash", "-q");
+  await repo.git("switch", "-q", "-c", "feat");
+  await repo.write("a.ts", "const a = 1\nconst b = 99\n");
+  await repo.write("link", "x");
+  await repo.commit("on feat");
+  await repo.git("switch", "-q", "main");
+  await repo.write("a.ts", "sin commitear en main\n");
+  const project = await projectId();
+  const { body } = await server.call("GET", `/api/projects/${project}/branches`);
+  expect(body).toMatchObject({ main: "main", branches: [{ name: "feat", checkedOut: false }, { name: "main", checkedOut: true }] });
+  const { body: opened } = await server.call("POST", `/api/projects/${project}/branches`, { name: "feat" });
+  const at = `/api/wt/${opened.id}`;
+  const state = (await server.call("GET", at)).body;
+  expect(state).toMatchObject({ reviewKey: "branch:feat", worktree: { kind: "branch" }, base: { ref: "main" } });
+  expect(state.files.map((f: any) => [f.path, f.status])).toEqual([["a.ts", "modified"], ["link", "added"]]);
+  expect((await server.call("GET", `${at}/file?path=a.ts`)).body).toMatchObject({ newText: "const a = 1\nconst b = 99\n", hunks: [{ oldStart: 2 }] });
+  const comment = { path: "a.ts", side: "new", startLine: 2, endLine: 2, body: "99?", expectedCode: ["const b = 99"] };
+  expect((await server.call("POST", `${at}/comments`, comment)).status).toBe(200);
+  expect((await server.call("GET", at)).body.comments).toMatchObject([{ startLine: 2, outdated: false }]);
+  expect((await server.call("GET", "/api/projects")).body[0].worktrees).toMatchObject([{ branch: "main" }, { branch: "feat", kind: "branch", files: 2, openComments: 1 }]);
+
+  // Once checked out, the same review continues on the worktree, and the branch is not listed twice.
+  await repo.git("worktree", "add", "-q", "../feat", "feat");
+  expect((await server.call("GET", at)).body).toMatchObject({ worktree: { kind: "worktree" }, comments: [{ outdated: false }] });
+  expect((await server.call("GET", "/api/projects")).body[0].worktrees).toHaveLength(2);
+  await repo.git("worktree", "remove", "../feat");
+  await server.call("DELETE", `/api/projects/${project}/branches?name=feat`);
+  expect((await server.call("GET", "/api/projects")).body[0].worktrees).toHaveLength(1);
+});
+
+test("a pinned branch that was deleted is shown as gone, and an unknown one is refused", async () => {
+  await repo.git("branch", "feat");
+  const project = await projectId();
+  await server.call("POST", `/api/projects/${project}/branches`, { name: "feat" });
+  await repo.git("branch", "-D", "feat");
+  expect((await server.call("GET", "/api/projects")).body[0].worktrees[1]).toMatchObject({ branch: "feat", error: expect.stringContaining("ya no existe") });
+  expect((await server.call("POST", `/api/projects/${project}/branches`, { name: "nope" })).status).toBe(400);
+});
+
+test("creates worktrees for existing, new and remote branches", async () => {
+  await repo.git("branch", "feat/x");
+  await repo.git("clone", "-q", "--bare", ".", "../origin.git");
+  await repo.git("remote", "add", "origin", "../origin.git");
+  await repo.git("branch", "-D", "feat/x");
+  await repo.git("fetch", "-q");
+  await repo.git("branch", "old");
+  const project = await projectId();
+  const url = `/api/projects/${project}/worktrees`;
+  const parent = join(repo.dir, "..");
+  expect((await server.call("GET", `/api/projects/${project}/branches`)).body).toMatchObject({ folder: parent, prefix: "repo-" });
+  const make = async (branch: string, from: string | null, name: string) => {
+    const { status, body } = await server.call("POST", url, { branch, from, path: join(parent, name) });
+    expect([status, body.error]).toEqual([200, undefined]);
+    return (await server.call("GET", `/api/wt/${body.id}`)).body.worktree;
+  };
+  expect(await make("old", null, "w-old")).toMatchObject({ branch: "old", path: join(parent, "w-old") });
+  expect(await make("nueva", "origin/main", "w-nueva")).toMatchObject({ branch: "nueva" });
+  await expect(repo.git("rev-parse", "nueva@{upstream}")).rejects.toThrow();
+  expect(await make("origin/feat/x", null, "w-x")).toMatchObject({ branch: "feat/x" });
+  expect((await repo.git("rev-parse", "--abbrev-ref", "feat/x@{upstream}")).trim()).toBe("origin/feat/x");
+  for (const body of [
+    { branch: "old", from: null, path: join(parent, "otra") }, // already checked out
+    { branch: "con espacio", from: "main", path: join(parent, "otra") },
+    { branch: "-x", from: "main", path: join(parent, "otra") },
+    { branch: "otra", from: "main", path: "relativa" },
+    { branch: "otra", from: "main", path: join(parent, "w-old") }, // folder in use
+  ])
+    expect(await server.call("POST", url, body)).toMatchObject({ status: 400, body: { error: expect.stringMatching(/\S/) } });
+});
+
+test("a file marked as read stays so until its content changes", async () => {
+  const seen = async () => {
+    const { viewed, changedSinceViewed } = (await server.call("GET", wt)).body;
+    return { viewed, changedSinceViewed };
+  };
+  const { fingerprint } = (await server.call("GET", `${wt}/file?path=a.ts`)).body;
+  await server.call("PUT", `${wt}/viewed`, { path: "a.ts", viewed: true, fingerprint });
+  expect(await seen()).toEqual({ viewed: ["a.ts"], changedSinceViewed: [] });
+  await repo.write("a.ts", "const a = 1\nconst b = 3\n"); // same content
+  await repo.write("b.ts", "otro\n");
+  expect(await seen()).toEqual({ viewed: ["a.ts"], changedSinceViewed: [] });
+  await repo.commit("commit the same content");
+  await server.call("PUT", `${wt}/base`, { ref: "HEAD~1" });
+  expect((await seen()).viewed).toEqual(["a.ts"]);
+  await repo.write("a.ts", "const a = 1\nconst b = 4\n");
+  expect(await seen()).toEqual({ viewed: [], changedSinceViewed: ["a.ts"] });
+  // What counts is what was on screen, not what is on disk by the time of the click.
+  await server.call("PUT", `${wt}/viewed`, { path: "a.ts", viewed: true, fingerprint });
+  expect((await seen()).viewed).toEqual([]);
+  await server.call("PUT", `${wt}/viewed`, { path: "a.ts", viewed: true, fingerprint: null });
+  expect((await seen()).viewed).toEqual(["a.ts"]);
+  await server.call("PUT", `${wt}/viewed`, { path: "a.ts", viewed: false });
+  expect(await seen()).toEqual({ viewed: [], changedSinceViewed: [] });
 });

@@ -195,3 +195,106 @@ test("without the token it explains how to open the app", async () => {
   await page.goto(server.url);
   await waitText(page, "Abrí la app con el comando");
 });
+
+test("marks files as read, and unmarks them when they change", async () => {
+  await repo.write("a.ts", text(numbered(80).with(39, "const changed = 1;")));
+  await repo.write("b.ts", "const b = 1;\n");
+  const { page } = await browser.open(repo.dir);
+  const list = page.getByRole("navigation", { name: "Archivos cambiados" });
+  await file(page, "a.ts").getByText("changed").waitFor();
+  await file(page, "a.ts").getByRole("checkbox", { name: "Leído" }).check();
+  await expect.poll(() => file(page, "a.ts").locator("tr").count()).toBe(0);
+  await list.getByText("1 de 2 leídos").waitFor();
+  await page.reload();
+  await list.getByText("1 de 2 leídos").waitFor();
+  expect(await file(page, "a.ts").getByRole("checkbox").isChecked()).toBe(true);
+  await file(page, "a.ts").getByRole("button", { name: "Expandir a.ts" }).click();
+  await file(page, "a.ts").getByText("changed").waitFor();
+  await file(page, "a.ts").getByRole("button", { name: "Colapsar a.ts" }).click();
+  await repo.write("a.ts", text(numbered(80).with(39, "const changed = 2;")));
+  await file(page, "a.ts").getByText("Cambió desde que lo leíste").waitFor();
+  await file(page, "a.ts").getByText("changed").waitFor();
+  expect(await file(page, "a.ts").getByRole("checkbox").isChecked()).toBe(false);
+});
+
+test("panels can be resized and keep their size", async () => {
+  await repo.write("b.ts", "const b = 1;\n");
+  const { page } = await browser.open(repo.dir);
+  await file(page, "b.ts").waitFor();
+  const width = async (name: string) => Math.round((await page.getByRole("navigation", { name }).boundingBox())!.width);
+  const drag = async (name: string, by: number) => {
+    const box = (await page.getByRole("separator", { name }).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, 300);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + by, 300, { steps: 4 });
+    await page.mouse.up();
+  };
+  const before = [await width("Proyectos"), await width("Archivos cambiados")];
+  await drag("Ancho de proyectos", 80);
+  await drag("Ancho de archivos", -60);
+  expect([await width("Proyectos"), await width("Archivos cambiados")]).toEqual([before[0]! + 80, before[1]! - 60]);
+  await page.waitForTimeout(300);
+  await page.reload();
+  await file(page, "b.ts").waitFor();
+  await expect.poll(() => width("Proyectos")).toBe(before[0]! + 80);
+  expect(await width("Archivos cambiados")).toBe(before[1]! - 60);
+  await drag("Ancho de proyectos", -900);
+  expect(await width("Proyectos")).toBeGreaterThanOrEqual(150);
+  await page.getByRole("separator", { name: "Ancho de proyectos" }).dblclick();
+  expect(await width("Proyectos")).toBe(before[0]);
+});
+
+test("opens a branch and creates worktrees from the project", async () => {
+  await repo.git("switch", "-q", "-c", "feat/solo");
+  await repo.write("solo.ts", "const solo = 1;\n");
+  await repo.commit("solo");
+  await repo.git("switch", "-q", "main");
+  const { page } = await browser.open(repo.dir);
+  const nav = page.getByRole("navigation", { name: "Proyectos" });
+  const dialog = page.getByRole("dialog");
+  const add = nav.getByRole("button", { name: "Agregar rama o worktree a repo" });
+  await add.click();
+  await dialog.getByLabel("Rama").fill("solo");
+  await dialog.getByRole("button", { name: "Ver feat/solo" }).click();
+  await file(page, "solo.ts").getByText("solo").waitFor();
+  await nav.getByRole("button", { name: /^feat\/solo/ }).waitFor();
+  await waitText(page, "sin worktree");
+
+  await add.click();
+  await dialog.getByLabel("Rama").fill("nueva/cosa");
+  await dialog.getByRole("button", { name: "Crear la rama nueva/cosa" }).click();
+  const folder = dialog.getByLabel("Carpeta");
+  expect(await folder.inputValue()).toBe(join(repo.dir, "../repo-nueva-cosa"));
+  await folder.fill("relativa");
+  await dialog.getByRole("button", { name: "Crear worktree" }).click();
+  await dialog.getByRole("alert").waitFor();
+  await folder.fill(join(repo.dir, "../repo-nueva-cosa"));
+  await dialog.getByRole("button", { name: "Crear worktree" }).click();
+  await page.getByRole("heading", { name: "nueva/cosa" }).waitFor();
+  expect(await repo.git("worktree", "list")).toContain("repo-nueva-cosa");
+
+  await add.click();
+  await dialog.getByRole("button", { name: "Crear worktree para feat/solo" }).click();
+  await dialog.getByRole("button", { name: "Crear worktree", exact: true }).click();
+  await page.getByRole("heading", { name: "feat/solo" }).waitFor();
+  await expect.poll(() => nav.getByRole("button", { name: /^feat\/solo/ }).count()).toBe(1);
+});
+
+test("follows a branch when a worktree for it is created elsewhere, and can be taken off the list", async () => {
+  await repo.git("branch", "feat");
+  await repo.git("branch", "otra");
+  const { page } = await browser.open(repo.dir);
+  const nav = page.getByRole("navigation", { name: "Proyectos" });
+  for (const name of ["otra", "feat"]) {
+    await nav.getByRole("button", { name: "Agregar rama o worktree a repo" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: `Ver ${name}` }).click();
+    await page.getByRole("heading", { name, exact: true }).waitFor();
+  }
+  await repo.git("worktree", "add", "-q", "../w-feat", "feat");
+  await repo.write("../w-feat/nuevo.ts", "const nuevo = 1;\n");
+  await file(page, "nuevo.ts").waitFor();
+  await expect.poll(() => nav.getByRole("button", { name: /^feat/ }).getAttribute("aria-current"), { timeout: 8_000 }).toBe("true");
+  await nav.getByRole("button", { name: "Quitar otra de la lista" }).click();
+  await expect.poll(() => nav.getByRole("button", { name: /^otra/ }).count()).toBe(0);
+  expect(await repo.git("branch", "--list", "otra")).toContain("otra");
+});

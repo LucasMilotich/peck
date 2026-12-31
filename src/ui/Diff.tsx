@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { makeAnchor, relocate, type Side } from "../core/anchor";
-import type { Prefs } from "../core/config";
+import type { Prefs } from "../core/prefs";
 import type { LocatedComment } from "../core/reviews";
 import type { Token } from "../highlight";
 import type { OpenedFile } from "../server/api";

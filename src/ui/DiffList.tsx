@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import type { Prefs } from "../core/config";
+import type { Prefs } from "../core/prefs";
 import type { LocatedComment } from "../core/reviews";
 import type { ReviewState } from "../server/api";
 import { FileDiff } from "./FileDiff";
@@ -118,6 +118,9 @@ export function DiffList({ ref, wt, state, view, onActive }: Props) {
 
   const placed = useMemo(() => Map.groupBy(state.comments.filter((c) => !c.outdated), (c) => c.path), [state.comments]);
 
+  const viewed = useMemo(() => new Set(state.viewed), [state.viewed]);
+  const changed = useMemo(() => new Set(state.changedSinceViewed), [state.changedSinceViewed]);
+
   return (
     <div
       className="diff-list"
@@ -140,6 +143,8 @@ export function DiffList({ ref, wt, state, view, onActive }: Props) {
             view={view}
             near={near.has(f.path) || focus?.path === f.path}
             comments={placed.get(f.path) ?? NONE}
+            viewed={viewed.has(f.path)}
+            changedSinceViewed={changed.has(f.path)}
             focus={focus?.path === f.path ? focus : null}
             onCollapse={() => {
               const section = sectionOf(f.path);

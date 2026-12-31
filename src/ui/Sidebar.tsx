@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { AddBranch } from "./AddBranch";
 import type { Worktree } from "../core/worktrees";
 import type { ProjectSummary, WorktreeSummary } from "../server/api";
 import type { PickedFolder } from "../server/folder-picker";
@@ -15,6 +16,17 @@ interface Props {
 }
 
 export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
+  /** Project whose "add branch or worktree" dialog is open. */
+  const [adding, setAdding] = useState<string | null>(null);
+  const hideBranch = async (p: ProjectSummary, w: WorktreeSummary) => {
+    try {
+      await call("DELETE", `/projects/${p.id}/branches?name=${encodeURIComponent(w.branch!)}`);
+      if (w.id === selected) onSelect(null);
+      await onChanged();
+    } catch (e) {
+      alert(messageOf(e));
+    }
+  };
   const remove = async (p: ProjectSummary) => {
     if (!confirm(`¿Quitar ${p.name} de la lista? El repo y sus comentarios no se borran.`)) return;
     try {
@@ -33,23 +45,40 @@ export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
           <section key={p.id}>
             <div className="project">
               <h2 title={p.commonDir}>{p.name}</h2>
-              <button className="quiet" aria-label={`Quitar ${p.name}`} title="Quitar de la lista" onClick={() => void remove(p)}>×</button>
+              <button className="quiet reveal" aria-label={`Quitar ${p.name}`} title="Quitar de la lista" onClick={() => void remove(p)}>×</button>
+              {p.available && (
+                <button className="quiet plus-button" aria-label={`Agregar rama o worktree a ${p.name}`} title="Agregar rama o worktree" onClick={() => setAdding(p.id)}>+</button>
+              )}
             </div>
             {p.error && <p className="note">{p.error}</p>}
             {p.worktrees.map((w) => (
-              <button
-                key={w.id}
-                className="worktree"
-                aria-current={w.id === selected}
-                disabled={w.missing}
-                title={w.error ?? w.path}
-                onClick={() => onSelect(w.id)}
-              >
-                <span className="branch">{branchName(w)}</span>
-                <span className="note">{describe(w)}</span>
-                {w.unread > 0 && <span className="unread">{plural(w.unread, "respuesta nueva", "respuestas nuevas")}</span>}
-              </button>
+              <div className="entry" key={w.id}>
+                <button
+                  className="worktree"
+                  aria-current={w.id === selected}
+                  disabled={w.missing}
+                  title={w.error ?? (w.kind === "branch" ? `${w.branch} (sin worktree)` : w.path)}
+                  onClick={() => onSelect(w.id)}
+                >
+                  <span className="branch">{branchName(w)}</span>
+                  <span className="note">{describe(w)}</span>
+                  {w.unread > 0 && <span className="unread">{plural(w.unread, "respuesta nueva", "respuestas nuevas")}</span>}
+                </button>
+                {w.kind === "branch" && (
+                  <button className="quiet reveal" aria-label={`Quitar ${w.branch} de la lista`} title="Quitar de la lista. La rama no se borra." onClick={() => void hideBranch(p, w)}>×</button>
+                )}
+              </div>
             ))}
+            {adding === p.id && (
+              <AddBranch
+                project={p}
+                onClose={() => setAdding(null)}
+                onOpen={async (wt) => {
+                  await onChanged();
+                  onSelect(wt);
+                }}
+              />
+            )}
           </section>
         ))}
       </div>
@@ -60,7 +89,8 @@ export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
 
 function describe(w: WorktreeSummary): string {
   if (w.error) return w.error;
-  const parts = [w.files ? plural(w.files, "archivo", "archivos") : "Sin cambios"];
+  const parts = w.kind === "branch" ? ["Sin worktree"] : [];
+  parts.push(w.files ? plural(w.files, "archivo", "archivos") : "Sin cambios");
   if (w.openComments) parts.push(plural(w.openComments, "comentario", "comentarios"));
   return parts.join(" · ");
 }

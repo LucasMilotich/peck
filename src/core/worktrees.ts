@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
-import { git, gitText } from "./git";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { git, GitError, gitText } from "./git";
 
 export interface Repo {
   id: string;
@@ -11,6 +11,8 @@ export interface Repo {
 
 export interface Worktree {
   id: string;
+  /** A "branch" has no folder: only its commits can be seen, and `path` is the git dir of the repo. */
+  kind: "worktree" | "branch";
   path: string;
   gitDir: string;
   branch: string | null;
@@ -63,6 +65,7 @@ export async function listWorktrees(repo: Repo): Promise<Worktree[]> {
     const head = fields.get("HEAD");
     result.push({
       id: shortHash(gitDir),
+      kind: "worktree",
       path,
       gitDir,
       branch: fields.get("branch")?.replace(/^refs\/heads\//, "") ?? (await rebasingBranch(gitDir)),
@@ -105,4 +108,91 @@ export async function currentWorktree(cwd: string): Promise<{ repo: Repo; worktr
 /** Comments follow the branch, so they survive removing and recreating a worktree. */
 export function reviewKey(wt: Worktree): string {
   return wt.branch ? `branch:${wt.branch}` : `worktree:${wt.gitDir}`;
+}
+
+export const branchId = (repo: Repo, name: string) => shortHash(`${repo.commonDir}\0branch\0${name}`);
+
+/** Finds the commit of a local or remote branch, or null if there is no such branch. */
+async function branchHead(repo: Repo, name: string): Promise<{ head: string; remote: boolean } | null> {
+  for (const [prefix, remote] of [["refs/heads/", false], ["refs/remotes/", true]] as const) {
+    const args = ["rev-parse", "--verify", "--quiet", "--end-of-options", `${prefix}${name}^{commit}`];
+    const head = trimNewline(await gitText(repo.commonDir, args, { okCodes: [1, 128] }));
+    if (head) return { head, remote };
+  }
+  return null;
+}
+
+/** A branch to look at without checking it out. `missing` when it was deleted. */
+export async function branchTarget(repo: Repo, name: string): Promise<Worktree> {
+  const found = await branchHead(repo, name);
+  return {
+    id: branchId(repo, name),
+    kind: "branch",
+    path: repo.commonDir,
+    gitDir: repo.commonDir,
+    branch: name,
+    head: found?.head ?? null,
+    missing: !found,
+  };
+}
+
+export interface Branch {
+  name: string;
+  remote: boolean;
+  checkedOut: boolean;
+}
+
+/** Every branch, latest commit first. */
+export async function listAllBranches(repo: Repo): Promise<Branch[]> {
+  const format = "--format=%(symref)%00%(refname)";
+  const out = await gitText(repo.commonDir, ["for-each-ref", format, "--sort=refname", "--sort=-committerdate", "refs/heads", "refs/remotes"]);
+  const checkedOut = new Set((await listWorktrees(repo)).map((w) => w.branch));
+  return out
+    .split("\n")
+    .filter((line) => line.startsWith("\0"))
+    .map((line) => {
+      const remote = line.startsWith("\0refs/remotes/");
+      const name = line.slice(remote ? "\0refs/remotes/".length : "\0refs/heads/".length);
+      return { name, remote, checkedOut: !remote && checkedOut.has(name) };
+    });
+}
+
+/** Where a new worktree would go, following how the existing ones are laid out. */
+export async function suggestLocation(repo: Repo): Promise<{ folder: string; prefix: string }> {
+  const worktrees = (await listWorktrees(repo)).filter((w) => !w.missing);
+  const linked = worktrees.findLast((w) => w.gitDir !== repo.commonDir);
+  const main = worktrees.find((w) => w.gitDir === repo.commonDir);
+  const folder = dirname(linked?.path ?? main?.path ?? repo.commonDir);
+  const prefix = `${repo.name}-`;
+  return { folder, prefix: linked && !basename(linked.path).startsWith(prefix) ? "" : prefix };
+}
+
+/** `from` is where a new branch starts, or null to use an existing one. */
+export async function createWorktree(repo: Repo, branch: string, from: string | null, path: string): Promise<Worktree> {
+  if (!isAbsolute(path)) throw new Error("Escribí la ruta completa de la carpeta.");
+  let local = branch;
+  let args: string[];
+  if (from !== null) args = ["--no-track", "-b", branch, "--", path, from];
+  else {
+    const found = await branchHead(repo, branch);
+    if (!found) throw new Error(`No existe la rama "${branch}".`);
+    if (found.remote) {
+      const remotes = (await gitText(repo.commonDir, ["remote"])).split("\n").filter(Boolean);
+      const remote = remotes.filter((r) => branch.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0];
+      local = remote ? branch.slice(remote.length + 1) : branch;
+      if (await branchHead(repo, local).then((b) => b && !b.remote)) throw new Error(`Ya tenés una rama local "${local}": elegí esa.`);
+      args = ["--track", "-b", local, "--", path, branch];
+    } else args = ["--", path, branch];
+  }
+  if (from !== null && branch.startsWith("-")) throw new Error(`"${branch}" no sirve como nombre de rama.`);
+  try {
+    await git(repo.commonDir, ["worktree", "add", ...args], { runsHooks: true });
+  } catch (e) {
+    if (!(e instanceof GitError)) throw e;
+    const reason = e.stderr.split("\n").filter((line) => /^(fatal|error):/.test(line)).join(" ") || e.message;
+    throw new Error(`Git no pudo crear el worktree. ${reason}`);
+  }
+  const created = (await listWorktrees(repo)).find((w) => w.branch === local);
+  if (!created) throw new Error("Git creó el worktree, pero no lo encontramos.");
+  return created;
 }

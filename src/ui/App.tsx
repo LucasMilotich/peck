@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
-import type { Prefs } from "../core/config";
+import { DEFAULT_PREFS, type Prefs } from "../core/prefs";
 import type { ProjectSummary, ReviewState } from "../server/api";
 import { ApiError, call, messageOf, readLaunchParams, rememberWorktree, usePolling } from "./api";
 import { DiffList, type DiffListHandle } from "./DiffList";
 import { DraftStore, ReviewContext } from "./drafts";
 import { FileList } from "./FileList";
 import { Overview } from "./Overview";
+import { Resizer } from "./Resizer";
 import { branchName, Sidebar } from "./Sidebar";
 
 const launchedWith = readLaunchParams();
@@ -19,7 +20,7 @@ window.addEventListener("beforeunload", (e) => {
 export function App() {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [selected, setSelected] = useState(launchedWith);
-  const [view, setView] = useState<Prefs["view"]>("unified");
+  const [prefs, setPrefs] = useState(DEFAULT_PREFS);
   const [problem, setProblem] = useState<ApiError | null>(null);
 
   const loadProjects = useCallback(async () => {
@@ -35,16 +36,16 @@ export function App() {
   usePolling(loadProjects, 5_000);
 
   useEffect(() => {
-    call<Prefs>("GET", "/prefs").then((p) => setView(p.view), () => {});
+    call<Prefs>("GET", "/prefs").then(setPrefs, () => {});
   }, []);
 
   const select = (wt: string | null) => {
     setSelected(wt);
     rememberWorktree(wt);
   };
-  const changeView = (next: Prefs["view"]) => {
-    setView(next);
-    call("PUT", "/prefs", { view: next }).catch(() => {});
+  const changePrefs = (change: Partial<Prefs>, save = true) => {
+    setPrefs((old) => ({ ...old, ...change }));
+    if (save) call("PUT", "/prefs", change).catch(() => {});
   };
 
   if (problem?.status === 401)
@@ -56,11 +57,18 @@ export function App() {
     );
 
   return (
-    <div className="app">
+    <div className="app" style={{ "--sidebar": `${prefs.sidebarWidth}px`, "--files": `${prefs.filesWidth}px` } as CSSProperties}>
       {problem && <p className="banner" role="alert">{problem.message}</p>}
       <Sidebar projects={projects ?? []} selected={selected} onSelect={select} onChanged={loadProjects} />
+      <Resizer
+        label="Ancho de proyectos"
+        width={prefs.sidebarWidth}
+        initial={DEFAULT_PREFS.sidebarWidth}
+        onResize={(sidebarWidth) => changePrefs({ sidebarWidth }, false)}
+        onDone={(sidebarWidth) => changePrefs({ sidebarWidth })}
+      />
       {selected ? (
-        <ReviewScreen key={selected} wt={selected} view={view} onView={changeView} onChanged={loadProjects} />
+        <ReviewScreen key={selected} wt={selected} prefs={prefs} onPrefs={changePrefs} onMoved={select} onChanged={loadProjects} />
       ) : (
         projects && (
           <main className="blank">
@@ -80,12 +88,15 @@ function firstWorktree(projects: ProjectSummary[]): string | null {
 
 interface ScreenProps {
   wt: string;
-  view: Prefs["view"];
-  onView(view: Prefs["view"]): void;
+  prefs: Prefs;
+  onPrefs(change: Partial<Prefs>, save?: boolean): void;
+  /** The branch being shown got a worktree. */
+  onMoved(wt: string): void;
   onChanged(): void;
 }
 
-function ReviewScreen({ wt, view, onView, onChanged }: ScreenProps) {
+function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
+  const { view } = prefs;
   const [state, setState] = useState<ReviewState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -121,6 +132,11 @@ function ReviewScreen({ wt, view, onView, onChanged }: ScreenProps) {
 
   useEffect(() => () => drafts?.flush(), [drafts]);
 
+  const actual = state?.worktree.id;
+  useEffect(() => {
+    if (actual && actual !== wt) onMoved(actual);
+  }, [actual]);
+
   const review = useMemo(() => drafts && { wt, drafts, reload, onChanged }, [wt, drafts, reload, onChanged]);
 
   if (!state || !review) return <main className="blank">{error ? <p role="alert">{error}</p> : <p>Cargando…</p>}</main>;
@@ -142,7 +158,11 @@ function ReviewScreen({ wt, view, onView, onChanged }: ScreenProps) {
       <header className="topbar">
         <div className="title">
           <h1>{branchName(state.worktree)}</h1>
-          <span className="path" title={state.worktree.path}>{state.worktree.path}</span>
+          {state.worktree.kind === "branch" ? (
+            <span className="path">Rama sin worktree: se ven solo sus commits</span>
+          ) : (
+            <span className="path" title={state.worktree.path}>{state.worktree.path}</span>
+          )}
         </div>
         <div className="segmented" role="tablist" aria-label="Secciones de la review">
           <button role="tab" aria-selected={tab === "files"} onClick={() => setTab("files")}>Archivos ({state.files.length})</button>
@@ -158,8 +178,8 @@ function ReviewScreen({ wt, view, onView, onChanged }: ScreenProps) {
           </select>
         </label>
         <div className="segmented" role="group" aria-label="Vista del diff">
-          <button aria-pressed={view === "unified"} onClick={() => onView("unified")}>Unificado</button>
-          <button aria-pressed={view === "split"} onClick={() => onView("split")}>Lado a lado</button>
+          <button aria-pressed={view === "unified"} onClick={() => onPrefs({ view: "unified" })}>Unificado</button>
+          <button aria-pressed={view === "split"} onClick={() => onPrefs({ view: "split" })}>Lado a lado</button>
         </div>
       </header>
       {(error ?? state.baseError) && (
@@ -173,7 +193,14 @@ function ReviewScreen({ wt, view, onView, onChanged }: ScreenProps) {
           </div>
         ) : (
           <div className="files-pane">
-            <FileList files={state.files} active={active} onPick={(path) => list.current?.jumpTo(path)} />
+            <FileList files={state.files} viewed={state.viewed} active={active} onPick={(path) => list.current?.jumpTo(path)} />
+            <Resizer
+              label="Ancho de archivos"
+              width={prefs.filesWidth}
+              initial={DEFAULT_PREFS.filesWidth}
+              onResize={(filesWidth) => onPrefs({ filesWidth }, false)}
+              onDone={(filesWidth) => onPrefs({ filesWidth })}
+            />
             <DiffList ref={list} wt={wt} state={state} view={view} onActive={setActive} />
           </div>
         )}

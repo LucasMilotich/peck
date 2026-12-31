@@ -52,6 +52,15 @@ sincronizar entre máquinas.
   sistema; si no hay uno, escribiendo la ruta. Quitar un proyecto
   no borra sus comentarios. Una ruta inexistente se muestra como no disponible.
 
+### Agregados después del primer uso
+
+- El + del proyecto abre una rama sin worktree (solo sus commits, no toca
+  carpetas) o crea un worktree para una rama existente, nueva o remota. La app
+  nunca borra ramas ni worktrees.
+- Los paneles de proyectos y archivos se redimensionan; el ancho persiste.
+- Un archivo marcado como leído se colapsa. La marca guarda la huella de lo que
+  estaba en pantalla: si cambia cualquiera de los dos lados, se desmarca.
+
 ### Qué se compara
 
 - Del lado nuevo: el working tree, incluidos cambios sin commitear y archivos

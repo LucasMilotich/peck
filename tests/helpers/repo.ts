@@ -49,6 +49,7 @@ export async function makeRepo(): Promise<TestRepo> {
       await runGit(dir, "add", "-A");
       await runGit(dir, "commit", "-q", "--allow-empty", "-m", message);
     },
-    cleanup: () => rm(parent, { recursive: true, force: true }),
+    // The server may still be saving when a page closes.
+    cleanup: () => rm(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }),
   };
 }

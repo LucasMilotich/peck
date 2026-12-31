@@ -42,9 +42,15 @@ button.quiet:hover { color: var(--text); background: var(--hover); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 code { font-family: var(--mono); background: var(--hover); padding: 1px 5px; border-radius: 4px; }
 
-.app { display: grid; grid-template: auto minmax(0, 1fr) / 250px minmax(0, 1fr); height: 100vh; }
+.app { display: grid; grid-template: auto minmax(0, 1fr) / var(--sidebar) minmax(0, 1fr); height: 100vh; }
 .app > .banner { grid-column: 1 / -1; }
-.app > .sidebar, .app > main { grid-row: 2; }
+.app > .sidebar, .app > main, .app > .resizer { grid-row: 2; }
+.app > .sidebar { grid-column: 1; }
+.app > main { grid-column: 2; }
+.resizer { grid-column: 1; grid-row: 1; justify-self: end; width: 9px; margin-right: -5px; z-index: 5; cursor: col-resize; touch-action: none; }
+.resizer::after { content: ""; display: block; width: 3px; height: 100%; margin: auto; }
+.resizer:hover::after, .resizer:active::after, .resizer:focus-visible::after { background: var(--accent); }
+.resizer:focus-visible { outline: none; }
 .banner { background: var(--warn); padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .blank { display: grid; place-content: center; justify-items: center; gap: 8px; height: 100%; padding: 24px; text-align: center; color: var(--dim); }
 body > #root > .blank { height: 100vh; }
@@ -55,10 +61,13 @@ body > #root > .blank { height: 100vh; }
 .sidebar { display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); }
 .projects { flex: 1; overflow-y: auto; padding: 8px; }
 .projects section { margin-bottom: 14px; }
-.project { display: flex; justify-content: space-between; align-items: center; padding: 4px 2px 4px 8px; }
-.project h2 { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project button { opacity: 0; }
-.project:hover button, .project button:focus-visible { opacity: 1; }
+.project { display: flex; align-items: center; padding: 4px 2px 4px 8px; }
+.project h2 { flex: 1; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plus-button { font-size: 16px; line-height: 18px; }
+.reveal { opacity: 0; }
+.project:hover .reveal, .entry:hover .reveal, .reveal:focus-visible { opacity: 1; }
+.entry { position: relative; }
+.entry > .reveal { position: absolute; top: 4px; right: 2px; }
 .projects section > .note { padding: 0 8px; }
 .worktree { display: grid; width: 100%; text-align: left; background: none; border: 0; padding: 5px 8px; gap: 1px; }
 .worktree[aria-current="true"], .file-list button[aria-current="true"] { background: var(--selected); }
@@ -67,7 +76,19 @@ body > #root > .blank { height: 100vh; }
 .add { margin: 10px; padding: 6px; }
 .add-form { padding: 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .add-form label { display: grid; gap: 4px; }
-.add-form input { width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); font-family: var(--mono); font-size: 12px; }
+.add-form input, .dialog input { width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); font-family: var(--mono); font-size: 12px; }
+.dialog { width: min(560px, calc(100vw - 32px)); max-height: 80vh; margin-top: 10vh; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+.dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+.dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+.dialog > header { display: flex; justify-content: space-between; align-items: center; }
+.dialog h2 { font-size: 15px; }
+.dialog form { display: grid; gap: 12px; }
+.dialog label { display: grid; gap: 4px; }
+.dialog ul { flex: 1; min-height: 60px; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.dialog li { display: flex; align-items: center; gap: 6px; padding: 5px 2px; border-bottom: 1px solid var(--line); }
+.dialog li .branch { flex: 1; }
+.dialog code { overflow-wrap: anywhere; }
+.new-branch { text-align: left; overflow-wrap: anywhere; }
 .actions { display: flex; gap: 6px; align-items: center; }
 
 .review { display: flex; flex-direction: column; min-height: 0; }
@@ -86,7 +107,9 @@ body > #root > .blank { height: 100vh; }
 
 .panel { flex: 1; min-height: 0; }
 .panel[hidden] { display: none; }
-.files-pane { height: 100%; display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 0; }
+.files-pane { height: 100%; display: grid; grid-template-columns: var(--files) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.files-pane > .file-list { grid-area: 1 / 1; }
+.files-pane > .diff-list { grid-area: 1 / 2; }
 .file-list { overflow-y: auto; border-right: 1px solid var(--line); padding: 8px; }
 .summary { padding: 4px 8px 8px; color: var(--dim); }
 .file-list button { display: flex; gap: 8px; width: 100%; text-align: left; background: none; border: 0; padding: 4px 8px; }
@@ -96,6 +119,11 @@ body > #root > .blank { height: 100vh; }
 .status.added { color: var(--plus); }
 .status.deleted { color: var(--minus); }
 .stats { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.progress { display: block; }
+.file-list button[data-read="true"] .name { color: var(--dim); }
+.check { margin-left: auto; color: var(--plus); }
+.viewed { display: flex; align-items: center; gap: 5px; padding: 0 4px; white-space: nowrap; cursor: pointer; }
+.viewed input { margin: 0; accent-color: var(--accent); }
 .plus { color: var(--plus); }
 .minus { color: var(--minus); }
 
@@ -141,6 +169,7 @@ body > #root > .blank { height: 100vh; }
 .message-item[data-author="llm"] { border-left: 2px solid var(--accent); padding-left: 10px; }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tag { font: 12px/18px system-ui, sans-serif; padding: 0 7px; border-radius: 9px; background: var(--hover); color: var(--dim); white-space: nowrap; }
+.tag.changed { background: var(--warn); color: var(--text); }
 .tag.new { background: var(--accent); color: var(--on-accent); }
 .composer { display: grid; gap: 8px; }
 .composer textarea { width: 100%; min-height: 72px; resize: vertical; field-sizing: content; max-height: 50vh; padding: 7px 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); }

@@ -52,7 +52,7 @@ test("expands ~ and explains bad paths", async () => {
 });
 
 test("preferences and token persist", async () => {
-  expect(await getPrefs()).toEqual({ view: "unified", sidebarWidth: 250, filesWidth: 240, sidebarCollapsed: false, filesCollapsed: false });
+  expect(await getPrefs()).toEqual({ view: "unified", sidebarWidth: 250, filesWidth: 240, sidebarCollapsed: false, filesCollapsed: false, aiOpen: false, aiSide: "right", aiWidth: 340, aiHeight: 280 });
   await setPrefs({ view: "split" });
   await setPrefs({ filesWidth: 300 });
   expect(await getPrefs()).toEqual({ view: "split", sidebarWidth: 250, filesWidth: 300, sidebarCollapsed: false, filesCollapsed: false });

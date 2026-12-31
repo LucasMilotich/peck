@@ -9,7 +9,7 @@ export async function fakeAgent(dir: string, name: string, script: string): Prom
   const code = `#!${process.execPath}
 const fs = require("node:fs");
 const prompt = fs.readFileSync(0, "utf8");
-fs.writeFileSync(${JSON.stringify(join(dir, "asked.json"))}, JSON.stringify({ prompt, args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, nested: process.env.CLAUDECODE }));
+fs.writeFileSync(${JSON.stringify(join(dir, "asked.json"))}, JSON.stringify({ prompt, args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, nested: process.env.CLAUDECODE, env: process.env }));
 ${script}
 `;
   await writeFile(join(bin, name), code);

@@ -3,7 +3,7 @@ import { mkdtemp, open, readdir, readFile, realpath, rm, stat } from "node:fs/pr
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, join, sep } from "node:path";
 import type { ToolId } from "../core/reviewers";
-import { excerpt, folders, locate } from "./agents";
+import { claudeDir, excerpt, folders, locate, OPENCODE_ENV } from "./tools";
 
 /** A skill or an agent that a reviewer can use. */
 export interface Extra {
@@ -33,9 +33,8 @@ type Origin = Extra["origin"];
 
 const MAX_FILE = 500_000;
 const QUERY_TIMEOUT_MS = 20_000;
-const MODEL_OPTIONS = ["temperature", "top_p", "variant", "steps", "maxSteps", "reasoningEffort"];
+export const MODEL_OPTIONS = ["temperature", "top_p", "variant", "steps", "maxSteps", "reasoningEffort"];
 
-export const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
 const codexDir = () => process.env.CODEX_HOME || join(homedir(), ".codex");
 const shared = () => join(homedir(), ".agents/skills");
 
@@ -91,7 +90,7 @@ async function readSkills(dirs: string[], origin: Origin, inside: string | null)
       const path = join(dir, folder, "SKILL.md");
       const text = await readInside(path, inside);
       if (text === null) continue;
-      const { fields } = parse(text);
+      const { fields } = parseHeader(text);
       found.push({ name: fields.name || folder, description: fields.description ?? "", origin, text, path });
     }
   }
@@ -107,7 +106,7 @@ async function readAgents(dirs: string[], origin: Origin, inside: string | null,
       const path = join(dir, file);
       const text = await readInside(path, inside);
       if (text === null) continue;
-      const { fields, body } = parse(text);
+      const { fields, body } = parseHeader(text);
       const own = nameOfFile ? file.slice(0, -3).split(sep).join("/") : fields.name || basename(file, ".md");
       found.push({
         name: own, description: fields.description ?? "", origin, text: body.trim(), path,
@@ -133,7 +132,7 @@ async function readInside(path: string, folder: string | null): Promise<string |
 }
 
 /** The texts at the first level of the header of a Markdown file. Anything more elaborate in it is ignored. */
-function parse(file: string): { fields: Record<string, string>; body: string } {
+export function parseHeader(file: string): { fields: Record<string, string>; body: string } {
   const text = file.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   const header = /^---\n([\s\S]*?)\n?---[ \t]*(?:\n|$)/.exec(text);
   if (!header) return { fields: {}, body: text };
@@ -171,9 +170,6 @@ function opencodeAgents(output: string): AgentExtra[] {
       options: { ...a.options, ...Object.fromEntries(MODEL_OPTIONS.filter((k) => a[k] !== undefined).map((k) => [k, a[k]])) },
     }));
 }
-
-/** Away from the project, whose settings can bring code of their own. */
-export const OPENCODE_ENV = { OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_AUTOUPDATE: "1" };
 
 /** It answers through a file: when it writes to a pipe, OpenCode exits before everything is out. */
 async function askOpencode(...args: string[]): Promise<string> {

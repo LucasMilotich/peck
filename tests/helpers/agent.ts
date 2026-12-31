@@ -12,8 +12,8 @@ export async function fakeAgent(dir: string, name: string, script: string): Prom
   const code = `#!${process.execPath}
 const fs = require("node:fs");
 const prompt = fs.readFileSync(0, "utf8");
-fs.writeFileSync(${JSON.stringify(join(dir, "asked.json"))}, JSON.stringify({ prompt, args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, nested: process.env.CLAUDECODE, env: process.env }));
-fs.copyFileSync(${JSON.stringify(join(dir, "asked.json"))}, ${JSON.stringify(join(dir, `asked-${name}.json`))});
+const received = JSON.stringify({ prompt, args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, nested: process.env.CLAUDECODE, env: process.env });
+for (const file of ${JSON.stringify([join(dir, "asked.json"), join(dir, `asked-${name}.json`)])}) fs.writeFileSync(file, received); // not copied: another tool can be writing the first one
 ${script}
 `;
   await writeFile(join(bin, name), code);

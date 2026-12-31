@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { flushSync } from "react-dom";
 import { DEFAULT_PREFS, type Prefs } from "../core/prefs";
 import type { ProjectSummary, ReviewState } from "../server/api";
-import { AiNotice, AskAi } from "./AiReview";
+import { AiPanel, aiStatus } from "./AiPanel";
 import { ApiError, call, messageOf, readLaunchParams, rememberWorktree, usePolling } from "./api";
 import { DiffList, type DiffListHandle } from "./DiffList";
 import { DraftStore, ReviewContext } from "./drafts";
@@ -15,6 +15,9 @@ import { branchName, Sidebar } from "./Sidebar";
 const launchedWith = readLaunchParams();
 /** Width of a minimized panel. */
 const STRIP = 36;
+/** The least that the diff and the AI review need, side by side. */
+const MIN_DIFF = 200;
+const MIN_AI = 240;
 
 // The window of the app was asked to show another worktree.
 window.addEventListener("hashchange", () => location.reload());
@@ -117,7 +120,8 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
   const list = useRef<DiffListHandle>(null);
   const version = useRef<string | null>(null);
   const [tab, setTab] = useState<"files" | "overview">("files");
-  const [asking, setAsking] = useState(false);
+  const [focus, setFocus] = useState("");
+  const windowWidth = useWindowWidth();
   /** Belongs to the branch being shown: it is replaced when the worktree switches to another. */
   const [drafts, setDrafts] = useState<DraftStore | null>(null);
 
@@ -161,6 +165,9 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
   };
   const automatic = state.chosenBase === null || state.baseError ? (state.base.ref ?? "the whole repo") : null;
 
+  const room = windowWidth - (prefs.sidebarCollapsed ? STRIP : prefs.sidebarWidth) - (prefs.filesCollapsed ? STRIP : prefs.filesWidth) - MIN_DIFF;
+  const aiSide = room < MIN_AI ? "bottom" : prefs.aiSide;
+
   const open = state.comments.filter((c) => c.status === "open").length;
   const goToThread = (path: string, id: string | null) => {
     flushSync(() => setTab("files")); // the list has to be visible to scroll
@@ -182,7 +189,9 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
         {state.worktree.kind === "worktree" && (
           <button title="Open a terminal in this folder" onClick={() => void call("POST", `/wt/${wt}/terminal`).catch((e) => alert(messageOf(e)))}>Terminal</button>
         )}
-        <button disabled={state.files.length === 0 || state.ai?.status === "running"} title="Ask an AI to review these changes" onClick={() => setAsking(true)}>AI review</button>
+        <button className="ai-toggle" aria-expanded={prefs.aiOpen} title="Ask one or more AIs to review these changes" onClick={() => onPrefs({ aiOpen: !prefs.aiOpen })}>
+          AI review{!prefs.aiOpen && aiStatus(state.ai)}
+        </button>
         <div className="segmented" role="tablist" aria-label="Review sections">
           <button role="tab" aria-selected={tab === "files"} onClick={() => setTab("files")}>Files ({state.files.length})</button>
           <button role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")}>
@@ -204,8 +213,7 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
       {(error ?? state.baseError) && (
         <p className="banner" role="alert">{error ?? `${state.baseError} Using the automatic one.`}</p>
       )}
-      {state.ai && <AiNotice ai={state.ai} onSee={() => setTab("overview")} />}
-      {asking && <AskAi onClose={() => setAsking(false)} />}
+      <div className="workspace" data-ai={aiSide}>
       <div className="panel" role="tabpanel" aria-label="Files" hidden={tab !== "files"}>
         {state.files.length === 0 ? (
           <div className="blank">
@@ -236,7 +244,19 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
       <div className="panel" role="tabpanel" aria-label="Overview" hidden={tab !== "overview"}>
         <Overview state={state} onGo={goToThread} />
       </div>
+      {prefs.aiOpen && <AiPanel state={state} prefs={prefs} side={aiSide} room={room} focus={focus} onFocus={setFocus} onPrefs={onPrefs} onSee={() => setTab("overview")} />}
+      </div>
     </main>
     </ReviewContext>
   );
+}
+
+function useWindowWidth(): number {
+  const [width, setWidth] = useState(innerWidth);
+  useEffect(() => {
+    const update = () => setWidth(innerWidth);
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return width;
 }

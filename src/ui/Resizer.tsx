@@ -7,6 +7,8 @@ const clamp = (width: number) => Math.round(Math.min(MAX, Math.max(MIN, width)))
 
 interface Props {
   label: string;
+  /** Which edge of the panel it is on. At the top, the width is a height. */
+  edge?: "right" | "left" | "top";
   width: number;
   initial: number;
   onResize(width: number): void;
@@ -14,10 +16,13 @@ interface Props {
   onDone(width: number): void;
 }
 
-/** Handle on the right edge of a panel. Drag it, use the arrow keys, or double click to reset. */
-export function Resizer({ label, width, initial, onResize, onDone }: Props) {
-  const drag = useRef<{ x: number; width: number } | null>(null);
-  const moved = (e: PointerEvent) => clamp(drag.current!.width + e.clientX - drag.current!.x);
+/** Handle on the edge of a panel. Drag it, use the arrow keys, or double click to reset. */
+export function Resizer({ label, edge = "right", width, initial, onResize, onDone }: Props) {
+  const drag = useRef<{ at: number; width: number } | null>(null);
+  const grows = edge === "right" ? 1 : -1;
+  const position = (e: PointerEvent) => (edge === "top" ? e.clientY : e.clientX);
+  const moved = (e: PointerEvent) => clamp(drag.current!.width + grows * (position(e) - drag.current!.at));
+  const [less, more] = edge === "top" ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
   const set = (next: number) => {
     onResize(clamp(next));
     onDone(clamp(next));
@@ -26,18 +31,19 @@ export function Resizer({ label, width, initial, onResize, onDone }: Props) {
     <div
       className="resizer"
       role="separator"
-      aria-orientation="vertical"
+      data-edge={edge}
+      aria-orientation={edge === "top" ? "horizontal" : "vertical"}
       aria-label={label}
       aria-valuenow={width}
       aria-valuemin={MIN}
       aria-valuemax={MAX}
       tabIndex={0}
-      title="Drag to change the width. Double click resets it."
+      title="Drag to change the size. Double click resets it."
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { x: e.clientX, width };
+        drag.current = { at: position(e), width };
       }}
       onPointerMove={(e) => drag.current && onResize(moved(e))}
       onPointerUp={(e) => {
@@ -51,8 +57,8 @@ export function Resizer({ label, width, initial, onResize, onDone }: Props) {
       }}
       onDoubleClick={() => set(initial)}
       onKeyDown={(e) => {
-        if (e.key === "ArrowLeft") set(width - STEP);
-        else if (e.key === "ArrowRight") set(width + STEP);
+        if (e.key === less) set(width - grows * STEP);
+        else if (e.key === more) set(width + grows * STEP);
       }}
     />
   );

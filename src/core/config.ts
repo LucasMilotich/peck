@@ -6,6 +6,7 @@ import { GitError } from "./git";
 import { readJson, updateJson } from "./json-store";
 import { findRepo, shortHash, type Repo } from "./worktrees";
 import { DEFAULT_PREFS, type Prefs } from "./prefs";
+import type { Reviewer } from "./reviewers";
 
 export interface Project extends Repo {
   available: boolean;
@@ -16,6 +17,8 @@ export interface Project extends Repo {
 interface Config {
   projects: { commonDir: string; name: string; branches?: string[] }[];
   prefs: Partial<Prefs>;
+  /** Missing until there is something to put in it. */
+  reviewers?: Reviewer[];
 }
 
 const DEFAULTS: Config = { projects: [], prefs: {} };
@@ -25,10 +28,12 @@ export function configDir(): string {
 }
 
 const configFile = () => join(configDir(), "config.json");
+export const readConfig = () => readJson(configFile(), DEFAULTS);
+export const updateConfig = (fn: (config: Config) => Config) => updateJson(configFile(), DEFAULTS, fn);
 const isDirectory = (path: string) => stat(path).then((s) => s.isDirectory(), () => false);
 
 export async function listProjects(): Promise<Project[]> {
-  const { projects } = await readJson(configFile(), DEFAULTS);
+  const { projects } = await readConfig();
   return Promise.all(projects.map(async (p) => ({ id: shortHash(p.commonDir), ...p, branches: p.branches ?? [], available: await isDirectory(p.commonDir) })));
 }
 
@@ -41,7 +46,7 @@ export async function addProject(input: string): Promise<Repo> {
   const repo = await findRepo(path).catch((e) => {
     throw e instanceof GitError && /not a git repository/.test(e.stderr) ? new Error(`${path} is not a git repo.`) : e;
   });
-  await updateJson(configFile(), DEFAULTS, (c) =>
+  await updateConfig((c) =>
     c.projects.some((p) => p.commonDir === repo.commonDir)
       ? c
       : { ...c, projects: [...c.projects, { commonDir: repo.commonDir, name: repo.name }] },
@@ -50,12 +55,12 @@ export async function addProject(input: string): Promise<Repo> {
 }
 
 export async function removeProject(id: string): Promise<void> {
-  await updateJson(configFile(), DEFAULTS, (c) => ({ ...c, projects: c.projects.filter((p) => shortHash(p.commonDir) !== id) }));
+  await updateConfig((c) => ({ ...c, projects: c.projects.filter((p) => shortHash(p.commonDir) !== id) }));
 }
 
 /** Shows or hides a branch that has no worktree. */
 export async function setBranchShown(projectId: string, name: string, shown: boolean): Promise<void> {
-  await updateJson(configFile(), DEFAULTS, (c) => ({
+  await updateConfig((c) => ({
     ...c,
     projects: c.projects.map((p) => {
       if (shortHash(p.commonDir) !== projectId) return p;
@@ -66,11 +71,11 @@ export async function setBranchShown(projectId: string, name: string, shown: boo
 }
 
 export async function getPrefs(): Promise<Prefs> {
-  return { ...DEFAULT_PREFS, ...(await readJson(configFile(), DEFAULTS)).prefs };
+  return { ...DEFAULT_PREFS, ...(await readConfig()).prefs };
 }
 
 export async function setPrefs(prefs: Partial<Prefs>): Promise<void> {
-  await updateJson(configFile(), DEFAULTS, (c) => ({ ...c, prefs: { ...c.prefs, ...prefs } }));
+  await updateConfig((c) => ({ ...c, prefs: { ...c.prefs, ...prefs } }));
 }
 
 /** Shared secret between the CLI, the server and the browser. Created on first use. */

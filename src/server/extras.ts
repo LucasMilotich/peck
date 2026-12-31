@@ -29,6 +29,8 @@ export interface Extras {
   models: string[];
 }
 
+export const NO_EXTRAS: Extras = { agents: null, skills: null, canPickSkills: false, models: [] };
+
 type Origin = Extra["origin"];
 
 const MAX_FILE = 500_000;
@@ -79,7 +81,7 @@ export async function listExtras(tool: ToolId, projectDir: string | null): Promi
       };
     }
     case "local":
-      return { skills: null, agents: null, canPickSkills: false, models: [] };
+      return NO_EXTRAS;
   }
 }
 

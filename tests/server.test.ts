@@ -150,6 +150,9 @@ test("stores drafts, base and preferences", async () => {
   await server.call("PUT", "/api/prefs", { view: "split" });
   expect((await server.call("GET", "/api/prefs")).body).toMatchObject({ view: "split" });
   expect((await server.call("PUT", "/api/prefs", { sidebarWidth: -5 })).status).toBe(400);
+  await server.call("PUT", "/api/prefs", { aiOpen: true, aiSide: "bottom", aiHeight: 300 });
+  expect((await server.call("GET", "/api/prefs")).body).toMatchObject({ aiOpen: true, aiSide: "bottom", aiWidth: 340, aiHeight: 300 });
+  for (const bad of [{ aiSide: "left" }, { aiWidth: 5 }, { aiOpen: "yes" }]) expect((await server.call("PUT", "/api/prefs", bad)).status).toBe(400);
 });
 
 test("falls back to the automatic base when the chosen one disappears", async () => {

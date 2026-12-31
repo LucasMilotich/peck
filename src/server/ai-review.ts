@@ -2,10 +2,14 @@ import { makeAnchor, type Anchor } from "../core/anchor";
 import { readFile, splitLines, type Base, type ChangedFile, type FileContent } from "../core/diff";
 import type { Comment, ReviewStore } from "../core/reviews";
 import type { Worktree } from "../core/worktrees";
-import { askAgent, excerpt, installedAgents, type Agent } from "./agents";
+import type { Reviewer } from "../core/reviewers";
+import { askReviewer, resolveSetup } from "./agents";
+import { listExtras, NO_EXTRAS } from "./extras";
+import { excerpt } from "./tools";
 
 export interface AiReview {
-  agent: string;
+  /** Id of the reviewer. */
+  reviewer: string;
   name: string;
   status: "running" | "done" | "failed";
   startedAt: string;
@@ -14,11 +18,14 @@ export interface AiReview {
   skipped: number;
   /** Files that were too big to send. */
   omitted: string[];
+  /** Agents and skills that were chosen but are not here. */
+  missing: string[];
   summary: string;
   error: string | null;
 }
 
 interface Target {
+  projectId: string;
   wt: Worktree;
   store: ReviewStore;
   base: Base;
@@ -26,51 +33,66 @@ interface Target {
   comments: Comment[];
 }
 
+/** What is sent. Comments are placed on it, even if the code changes meanwhile. */
+interface Changes {
+  contents: Map<string, FileContent>;
+  omitted: string[];
+  diff: string;
+}
+
 const CONTEXT = 8;
 /** About 100,000 tokens. */
 const MAX_DIFF = 400_000;
 
-/** The reviews that are running or have just ended, by review file. They live as long as the server. */
+/** The reviews that are running or have just ended, by review file and reviewer. They live as long as the server. */
 export class AiReviews {
-  private readonly runs = new Map<string, { state: AiReview; abort: AbortController }>();
+  private readonly runs = new Map<string, Map<string, { state: AiReview; abort: AbortController }>>();
 
-  get = (store: ReviewStore): AiReview | null => this.runs.get(store.file)?.state ?? null;
+  list = (store: ReviewStore): AiReview[] => [...(this.runs.get(store.file)?.values() ?? [])].map((r) => r.state);
 
-  start(target: Target, agent: Agent, focus: string): void {
-    const { file } = target.store;
-    if (this.runs.get(file)?.state.status === "running") throw new Error("There is already an AI review running here.");
-    const abort = new AbortController();
-    const state: AiReview = {
-      agent: agent.id, name: agent.name, status: "running", startedAt: new Date().toISOString(),
-      added: 0, skipped: 0, omitted: [], summary: "", error: null,
-    };
-    const run = { state, abort };
-    this.runs.set(file, run);
-    void review(target, agent, focus, abort.signal).then(
-      (result) => Object.assign(state, result, { status: "done" }),
-      (e: Error) => Object.assign(state, { status: "failed", error: e.message }),
-    );
+  isRunning = (store: ReviewStore, reviewerId: string) => this.runs.get(store.file)?.get(reviewerId)?.state.status === "running";
+
+  /** All of them get the same changes. */
+  start(target: Target, reviewers: Reviewer[], focus: string): void {
+    const changes = readChanges(target);
+    changes.catch(() => {}); // each review reports it
+    const runs = this.runs.get(target.store.file) ?? new Map();
+    this.runs.set(target.store.file, runs);
+    for (const reviewer of reviewers) {
+      const abort = new AbortController();
+      const state: AiReview = {
+        reviewer: reviewer.id, name: reviewer.name, status: "running", startedAt: new Date().toISOString(),
+        added: 0, skipped: 0, omitted: [], missing: [], summary: "", error: null,
+      };
+      runs.set(reviewer.id, { state, abort });
+      void review(target, changes, reviewer, focus, abort.signal).then(
+        (result) => Object.assign(state, result, { status: "done" }),
+        (e: Error) => Object.assign(state, { status: "failed", error: e.message }),
+      );
+    }
   }
 
   /** Stops it if it is running, and forgets it. */
-  clear(store: ReviewStore): void {
-    this.runs.get(store.file)?.abort.abort();
-    this.runs.delete(store.file);
+  clear(store: ReviewStore, reviewerId: string): void {
+    this.drop(this.runs.get(store.file), reviewerId);
+  }
+
+  /** The same, everywhere. */
+  forget(reviewerId: string): void {
+    for (const runs of this.runs.values()) this.drop(runs, reviewerId);
   }
 
   stopAll(): void {
-    for (const { abort } of this.runs.values()) abort.abort();
+    for (const runs of this.runs.values()) for (const { abort } of runs.values()) abort.abort();
+  }
+
+  private drop(runs: Map<string, { abort: AbortController }> | undefined, id: string): void {
+    runs?.get(id)?.abort.abort();
+    runs?.delete(id);
   }
 }
 
-export async function findAgent(id: string): Promise<Agent> {
-  const agent = (await installedAgents()).find((a) => a.id === id);
-  if (!agent) throw new Error("That tool is not installed.");
-  return agent;
-}
-
-async function review({ wt, store, base, files, comments }: Target, agent: Agent, focus: string, signal: AbortSignal) {
-  // Comments are placed on the code that was sent, even if it changes meanwhile.
+async function readChanges({ wt, base, files }: Target): Promise<Changes> {
   const contents = new Map<string, FileContent>();
   const omitted: string[] = [];
   let diff = "";
@@ -85,16 +107,29 @@ async function review({ wt, store, base, files, comments }: Target, agent: Agent
     diff += text;
   }
   if (!diff) throw new Error("There is nothing it can read: the files are binary or too big.");
-  const output = await askAgent(agent.id, promptFor(wt, diff, omitted, comments, focus), wt.path, signal);
-  const { found, summary } = parseAnswer(output, agent.name);
+  return { contents, omitted, diff };
+}
+
+async function review({ projectId, wt, store, comments }: Target, changes: Promise<Changes>, reviewer: Reviewer, focus: string, signal: AbortSignal) {
+  const { contents, omitted, diff } = await changes;
+  // The folder of a branch with no worktree has the files of another one.
+  const folder = wt.kind === "worktree" ? wt.path : null;
+  const { own, project } = reviewer;
+  const usesExtras = [own, project[projectId]].some((c) => c && (c.agent !== null || c.skills.length > 0));
+  // OpenCode is slow to list them, and has none on unless it is told to.
+  const extras = reviewer.tool === "opencode" && !usesExtras ? NO_EXTRAS : await listExtras(reviewer.tool, folder);
+  const setup = resolveSetup(reviewer, extras, projectId);
+  signal.throwIfAborted();
+  const output = await askReviewer(reviewer, setup, extras, promptFor(wt, reviewer.tool === "local", diff, omitted, comments, focus), wt.path, signal);
+  const { found, summary } = parseAnswer(output, reviewer.name);
   const valid: { anchor: Anchor; body: string }[] = [];
   for (const item of found) {
     const comment = toComment(item, contents);
     if (comment) valid.push(comment);
   }
   signal.throwIfAborted();
-  await store.addLlmComments(valid, agent.name);
-  return { added: valid.length, skipped: found.length - valid.length, omitted, summary };
+  await store.addLlmComments(valid, reviewer.name);
+  return { added: valid.length, skipped: found.length - valid.length, omitted, missing: setup.missing, summary };
 }
 
 function describeFile({ file, hunks, oldText, newText }: FileContent): string {
@@ -121,7 +156,7 @@ function describeFile({ file, hunks, oldText, newText }: FileContent): string {
   return text;
 }
 
-function promptFor(wt: Worktree, diff: string, omitted: string[], comments: Comment[], focus: string): string {
+function promptFor(wt: Worktree, onlyChanges: boolean, diff: string, omitted: string[], comments: Comment[], focus: string): string {
   const known = comments.map((c) => {
     const { path, side, startLine } = c.anchor;
     return `- ${path}:${startLine} (${side}, ${c.status}): ${c.messages.map((m) => `${m.author}: ${m.body}`).join(" / ").slice(0, 1_000)}`;
@@ -131,7 +166,9 @@ function promptFor(wt: Worktree, diff: string, omitted: string[], comments: Comm
 Find real problems: bugs, unhandled cases, security, data loss, broken contracts, confusing code, missing tests. Check each one before reporting it. Do not praise, do not describe what the code does, and leave out matters of taste. A few comments that matter are better than many. If there is nothing wrong, return no comments.
 ${focus.trim() ? `\nThe user asks you to focus on this:\n${focus.trim()}\nWrite the comments in the language of that request.\n` : ""}
 ${
-  wt.kind === "worktree"
+  onlyChanges
+    ? "You only have the changes below: say so when something depends on code that you cannot see."
+    : wt.kind === "worktree"
     ? "You are in the folder of the project: read other files when you need more context, and the project's own rules (AGENTS.md, CLAUDE.md, CONTRIBUTING.md) if there are any. Do not change anything."
     : "The files in the current folder belong to ANOTHER branch: rely only on the changes below. Do not change anything."
 }

@@ -15,10 +15,12 @@ import {
   type Branch, type Repo, type Worktree,
 } from "../core/worktrees";
 import { highlight, type Token } from "../highlight";
-import { installedAgents } from "./agents";
-import { AiReviews, findAgent, type AiReview } from "./ai-review";
+import { addReviewer, listReviewers, removeReviewer, TOOL_IDS, updateReviewer, type Reviewer, type ReviewerInput } from "../core/reviewers";
+import { AiReviews, type AiReview } from "./ai-review";
+import { listExtras } from "./extras";
 import { pickFolder } from "./folder-picker";
 import { openTerminal } from "./terminal";
+import { listTools } from "./tools";
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -58,13 +60,18 @@ export interface ReviewState {
   files: ChangedFile[];
   comments: LocatedComment[];
   drafts: Draft[];
-  ai: AiReview | null;
+  ai: AiReview[];
   /** Files marked as read that are still as they were. */
   viewed: string[];
   changedSinceViewed: string[];
   version: string;
   /** Like version, but ignores comments and drafts. */
   filesVersion: string;
+}
+
+export interface ReviewerList {
+  reviewers: (Reviewer & { /** Why it cannot be used now. */ problem: string | null })[];
+  tools: Awaited<ReturnType<typeof listTools>>;
 }
 
 export interface OpenedFile extends FileContent {
@@ -74,6 +81,7 @@ export interface OpenedFile extends FileContent {
 }
 
 interface Context {
+  projectId: string;
   wt: Worktree;
   store: ReviewStore;
   review: Review;
@@ -111,7 +119,7 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
     const store = new ReviewStore(repo, wt);
     const review = await store.load();
     const { base, error } = await resolveBaseOrDefault(wt, review.base);
-    return { wt, store, review, base, baseError: error };
+    return { projectId: repo.id, wt, store, review, base, baseError: error };
   }
 
   async function filesAt(ctx: Context, version: string): Promise<ChangedFile[]> {
@@ -178,23 +186,41 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
     return {
       viewed, changedSinceViewed,
       reviewKey: reviewKey(ctx.wt), worktree: ctx.wt, base: ctx.base, chosenBase: review.base, baseError: ctx.baseError,
-      branches, files, comments, drafts: review.drafts, ai: ai.get(ctx.store), ...versions,
+      branches, files, comments, drafts: review.drafts, ai: ai.list(ctx.store), ...versions,
       version: withAi(versions.version, ctx.store),
     };
   }
 
-  /** The screen also shows how the AI review goes, which is not in any file. */
-  const withAi = (version: string, store: ReviewStore) => {
-    const run = ai.get(store);
-    return run ? `${version}:${run.startedAt}:${run.status}` : version;
-  };
+  /** The screen also shows how the AI reviews go, which is not in any file. */
+  const withAi = (version: string, store: ReviewStore) =>
+    [version, ...ai.list(store).map((r) => `${r.reviewer}:${r.startedAt}:${r.status}`)].join("|");
+
+  async function reviewers(): Promise<ReviewerList> {
+    const tools = await listTools();
+    const list = await listReviewers(tools.filter((t) => t.installed && t.id !== "local"));
+    const problem = (r: Reviewer) => {
+      const tool = tools.find((t) => t.id === r.tool)!;
+      return tool.installed ? null : `${tool.name} is not installed.`;
+    };
+    return { reviewers: list.map((r) => ({ ...r, problem: problem(r) })), tools };
+  }
 
   async function startAi(ctx: Context, body: Fields): Promise<void> {
-    const agent = await findAgent(string(body, "agent"));
+    const ids: unknown = body.reviewers;
+    if (!Array.isArray(ids) || ids.length === 0) throw new HttpError(400, "Choose at least one reviewer.");
+    const focus = string(body, "focus");
+    const { reviewers: all } = await reviewers();
+    const chosen = [...new Set(ids)].map((id) => {
+      const found = all.find((r) => r.id === id);
+      if (!found) throw new HttpError(400, "That reviewer no longer exists.");
+      if (found.problem) throw new HttpError(400, found.problem);
+      return found;
+    });
     const files = await listFiles(ctx.wt, ctx.base);
     if (files.length === 0) throw new HttpError(400, "There are no changes to review.");
-    if (ai.get(ctx.store)?.status === "running") throw new HttpError(409, "There is already an AI review running here.");
-    ai.start({ ...ctx, files, comments: ctx.review.comments }, agent, string(body, "focus"));
+    const busy = chosen.find((r) => ai.isRunning(ctx.store, r.id));
+    if (busy) throw new HttpError(409, `${busy.name} is already reviewing this.`);
+    ai.start({ ...ctx, files, comments: ctx.review.comments }, chosen, focus);
   }
 
   /** Reuses the last listing: checking the whole diff again for every file would be slow. */
@@ -284,8 +310,10 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
         return openTerminal(ctx.wt.path);
       case "POST ai":
         return startAi(ctx, body);
-      case "DELETE ai":
-        return ai.clear(store);
+      case "DELETE ai/:id":
+        return ai.clear(store, id);
+      case "GET extras":
+        return listExtras(oneOf({ tool: url.searchParams.get("tool") }, "tool", TOOL_IDS), ctx.wt.kind === "worktree" ? ctx.wt.path : null);
       case "PUT base": {
         const ref = body.ref === null ? null : string(body, "ref");
         if (ref !== null) await resolveBase(ctx.wt, ref);
@@ -329,8 +357,15 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
         return { version: appVersion, pid: process.pid };
       case "GET projects":
         return projects();
-      case "GET agents":
-        return installedAgents();
+      case "GET reviewers":
+        return reviewers();
+      case "POST reviewers":
+        return addReviewer(body as unknown as ReviewerInput); // it checks what it gets
+      case "PUT reviewers/:id":
+        return updateReviewer(id!, body as Partial<ReviewerInput>);
+      case "DELETE reviewers/:id":
+        ai.forget(id!);
+        return removeReviewer(id!);
       case "POST pick-folder":
         return pickFolder();
       case "POST projects":
@@ -357,13 +392,14 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
 function parsePrefs(body: Fields): Partial<Prefs> {
   const prefs: Partial<Prefs> = {};
   if (body.view !== undefined) prefs.view = oneOf(body, "view", ["unified", "split"]);
-  for (const name of ["sidebarWidth", "filesWidth"] as const) {
+  if (body.aiSide !== undefined) prefs.aiSide = oneOf(body, "aiSide", ["right", "bottom"]);
+  for (const name of ["sidebarWidth", "filesWidth", "aiWidth", "aiHeight"] as const) {
     const value = body[name];
     if (value === undefined) continue;
-    if (typeof value !== "number" || !(value >= 100 && value <= 2_000)) throw new HttpError(400, `"${name}" is not a valid width.`);
+    if (typeof value !== "number" || !(value >= 100 && value <= 2_000)) throw new HttpError(400, `"${name}" is not a valid size.`);
     prefs[name] = value;
   }
-  for (const name of ["sidebarCollapsed", "filesCollapsed"] as const) {
+  for (const name of ["sidebarCollapsed", "filesCollapsed", "aiOpen"] as const) {
     const value = body[name];
     if (value === undefined) continue;
     if (typeof value !== "boolean") throw new HttpError(400, `"${name}" must be true or false.`);

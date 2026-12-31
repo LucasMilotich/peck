@@ -4,6 +4,12 @@ export interface Prefs {
   filesWidth: number;
   sidebarCollapsed: boolean;
   filesCollapsed: boolean;
+  aiOpen: boolean;
+  aiSide: "right" | "bottom";
+  /** Of the AI review, when it is at the right. */
+  aiWidth: number;
+  /** The same, when it is at the bottom. */
+  aiHeight: number;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -12,4 +18,8 @@ export const DEFAULT_PREFS: Prefs = {
   filesWidth: 240,
   sidebarCollapsed: false,
   filesCollapsed: false,
+  aiOpen: false,
+  aiSide: "right",
+  aiWidth: 340,
+  aiHeight: 280,
 };

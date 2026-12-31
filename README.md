@@ -64,10 +64,20 @@ it, delete that file.
 
 ## Connect your LLM
 
-Any LLM that can use the terminal works. Add the instructions to your repo:
+Any LLM that can use the terminal works. Install the [skill](skills/peck/SKILL.md),
+which teaches it to read your comments, fix the code and reply:
 
 ```sh
-review instructions >> CLAUDE.md   # or AGENTS.md
+npx skills add LucasMilotich/peck -g   # asks which agents to add it to
+```
+
+It uses the open `SKILL.md` format, so it works in Claude Code, Codex, Cursor,
+Gemini CLI, Copilot and others. You can also copy the `skills/peck` folder to the
+skills folder of your agent (`~/.claude/skills/` in Claude Code). If yours does
+not support skills, add the short instructions to your repo:
+
+```sh
+peck instructions >> AGENTS.md   # or CLAUDE.md
 ```
 
 Then ask it: "check my review comments". The commands it uses:
@@ -98,3 +108,7 @@ if you delete the repo, they are deleted with it.
 npm test            # uses temporary repos and Chromium (npx playwright install chromium)
 npm run typecheck
 ```
+
+## License
+
+[MIT](LICENSE)

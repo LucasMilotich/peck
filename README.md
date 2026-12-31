@@ -17,12 +17,12 @@ an AI for a review, through the tool you already use.
 You need Node 22 or later and git 2.36 or later. It runs on macOS and Linux.
 
 ```sh
-git clone https://github.com/LucasMilotich/peck.git && cd peck
-npm install        # also builds the app
-npm install -g .   # makes the peck command available (review works too)
+npm install -g https://github.com/LucasMilotich/peck/releases/latest/download/peck.tgz
 ```
 
-The app uses the cloned folder, so do not delete it. To update: `git pull && npm install`.
+This makes the `peck` command available (`review` works too). To update, run it
+again. To remove it: `npm uninstall -g local-review`. Every version is in the
+[releases](https://github.com/LucasMilotich/peck/releases).
 
 ## Use
 
@@ -154,6 +154,8 @@ if you delete the repo, they are deleted with it.
 ## Development
 
 ```sh
+git clone https://github.com/LucasMilotich/peck.git && cd peck
+npm install         # also builds the app; npm install -g . makes this copy the peck command
 npm test            # uses temporary repos and Chromium (npx playwright install chromium)
 npm run typecheck
 ```

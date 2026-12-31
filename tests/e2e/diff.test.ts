@@ -113,10 +113,34 @@ test("loads only nearby files and jumps to the last one", async () => {
   await expect.poll(() => list.locator("[aria-current=true]").innerText()).not.toContain("100.ts");
 });
 
-test("adds a project by path and explains mistakes", async () => {
+test("adds a project with the folder picker of the system", async () => {
+  const other = await makeRepo();
+  await other.commit("x");
+  const { page } = await browser.open(repo.dir);
+  const add = page.getByRole("button", { name: "Agregar proyecto" });
+  const headings = page.getByRole("navigation", { name: "Proyectos" }).getByRole("heading");
+  let answer: object = { status: "cancelled" };
+  await page.route("**/pick-folder", (r) => r.fulfill({ json: answer }));
+  await add.click();
+  await expect.poll(() => add.isEnabled()).toBe(true);
+  expect(await headings.count()).toBe(1);
+  expect(await page.getByLabel("Carpeta del repo").count()).toBe(0);
+  answer = { status: "picked", path: tmp };
+  await add.click();
+  await waitText(page, "no es un repo de git");
+  await page.getByRole("button", { name: "Elegir carpeta" }).waitFor();
+  answer = { status: "picked", path: other.dir };
+  await page.getByRole("button", { name: "Elegir carpeta" }).click();
+  await expect.poll(() => headings.count()).toBe(2);
+  expect(await page.getByLabel("Carpeta del repo").count()).toBe(0);
+  await other.cleanup();
+});
+
+test("adds a project by path when there is no picker, and explains mistakes", async () => {
   const other = await makeRepo();
   await runGit(other.dir, "commit", "-q", "--allow-empty", "-m", "x");
   const { page } = await browser.open(null);
+  await page.route("**/pick-folder", (r) => r.fulfill({ json: { status: "unavailable" } }));
   await page.getByRole("button", { name: "Agregar proyecto" }).click();
   const input = page.getByLabel("Carpeta del repo");
   await input.fill("/nope");

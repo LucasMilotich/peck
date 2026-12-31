@@ -48,7 +48,8 @@ sincronizar entre máquinas.
   abiertos y respuestas nuevas (no leídas).
 - `review` abre la app; dentro de un worktree va directo a él y agrega el repo
   si faltaba. Si el servidor ya corre, lo reutiliza.
-- También se agregan proyectos desde la UI pegando la ruta. Quitar un proyecto
+- También se agregan proyectos desde la UI con el selector de carpetas del
+  sistema; si no hay uno, escribiendo la ruta. Quitar un proyecto
   no borra sus comentarios. Una ruta inexistente se muestra como no disponible.
 
 ### Qué se compara

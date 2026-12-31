@@ -1,6 +1,6 @@
 {
   "name": "local-review",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Code review local de cambios de git, con comentarios que tu LLM puede leer y responder",
   "type": "module",

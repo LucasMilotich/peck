@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { Worktree } from "../core/worktrees";
 import type { ProjectSummary, WorktreeSummary } from "../server/api";
+import type { PickedFolder } from "../server/folder-picker";
 import { call, messageOf } from "./api";
 
 export const branchName = (w: Worktree) => w.branch ?? `sin rama${w.head ? ` (${w.head.slice(0, 7)})` : ""}`;
@@ -64,27 +65,55 @@ function describe(w: WorktreeSummary): string {
   return parts.join(" · ");
 }
 
+/** Opens the folder dialog of the system. The form is for when there is none, or the folder was wrong. */
 function AddProject({ onAdded }: { onAdded(): Promise<void> }) {
   const [open, setOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [path, setPath] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const add = async (folder: string) => {
     try {
-      await call("POST", "/projects", { path });
+      await call("POST", "/projects", { path: folder });
       setPath("");
       setError(null);
       setOpen(false);
       await onAdded();
     } catch (e) {
+      setPath(folder);
       setError(messageOf(e));
+      setOpen(true);
     }
   };
 
-  if (!open) return <button className="add" onClick={() => setOpen(true)}>Agregar proyecto</button>;
+  const pick = async () => {
+    setPicking(true);
+    try {
+      const picked = await call<PickedFolder>("POST", "/pick-folder");
+      if (picked.status === "picked") await add(picked.path);
+      else if (picked.status === "unavailable") {
+        setError(open ? "No pudimos abrir el selector de carpetas. Escribí la ruta." : null);
+        setOpen(true);
+      }
+    } catch (e) {
+      setError(messageOf(e));
+      setOpen(true);
+    }
+    setPicking(false);
+  };
+
+  if (!open)
+    return (
+      <button className="add" disabled={picking} onClick={() => void pick()}>
+        {picking ? "Eligiendo carpeta…" : "Agregar proyecto"}
+      </button>
+    );
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void add(path);
+  };
   return (
-    <form className="add-form" onSubmit={(e) => void submit(e)} onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+    <form className="add-form" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
       <label>
         Carpeta del repo
         <input autoFocus value={path} placeholder="~/code/mi-api" spellCheck={false} onChange={(e) => setPath(e.target.value)} />
@@ -92,7 +121,8 @@ function AddProject({ onAdded }: { onAdded(): Promise<void> }) {
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         <button className="primary" disabled={!path.trim()}>Agregar</button>
-        <button type="button" onClick={() => setOpen(false)}>Cancelar</button>
+        <button type="button" disabled={picking} onClick={() => void pick()}>Elegir carpeta</button>
+        <button type="button" className="quiet" onClick={() => setOpen(false)}>Cancelar</button>
       </div>
     </form>
   );

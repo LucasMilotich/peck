@@ -24,7 +24,8 @@ review
 ```
 
 Se abre el navegador en ese worktree y el proyecto queda agregado. Los demás
-worktrees del repo aparecen solos. `review stop` apaga la app.
+worktrees del repo aparecen solos. Para sumar otro repo, "Agregar proyecto" abre el
+selector de carpetas del sistema (en Linux usa zenity o kdialog). `review stop` apaga la app.
 
 - **Qué se compara:** todo lo que no pusheaste, incluso lo que no commiteaste. Si
   la rama no está en el remoto, se compara contra el punto donde salió de la

@@ -11,6 +11,7 @@ import { gitText } from "../core/git";
 import { locateComments, ReviewStore, type Draft, type LocatedComment, type Review } from "../core/reviews";
 import { listWorktrees, reviewKey, type Repo, type Worktree } from "../core/worktrees";
 import { highlight, type Token } from "../highlight";
+import { pickFolder } from "./folder-picker";
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -223,6 +224,8 @@ export function createApi(appVersion: string) {
         return { version: appVersion, pid: process.pid };
       case "GET projects":
         return projects();
+      case "POST pick-folder":
+        return pickFolder();
       case "POST projects":
         return addProject(string(body, "path"));
       case "DELETE projects/:id":

@@ -29,12 +29,12 @@ const TIMEOUT_MS = 15 * 60_000;
 const MAX_OUTPUT = 5_000_000;
 
 /** An app opened from the dock may not have in its PATH the folders where these tools are installed. */
-const folders = () => [
+export const folders = () => [
   ...(process.env.PATH ?? "").split(delimiter).filter(Boolean),
   join(homedir(), ".local/bin"), join(homedir(), ".claude/local"), "/opt/homebrew/bin", "/usr/local/bin",
 ];
 
-async function locate(command: string): Promise<string | null> {
+export async function locate(command: string): Promise<string | null> {
   for (const folder of folders()) {
     const path = join(folder, command);
     if (await access(path, constants.X_OK).then(() => true, () => false)) return path;

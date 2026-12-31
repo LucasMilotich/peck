@@ -1,4 +1,4 @@
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { vi } from "vitest";
 
@@ -18,3 +18,28 @@ ${script}
   vi.stubEnv("PATH", [bin, "/usr/bin", "/bin"].join(delimiter));
 }
 export const answer = (value: unknown) => `console.log("Here it is:\\n\`\`\`json\\n" + ${JSON.stringify(JSON.stringify(value))} + "\\n\`\`\`");`;
+
+/** A fake OpenCode: answers what Peck asks about its setup, and `script` does the review. Like the real one, it loses what does not fit in a pipe. */
+export async function fakeOpencode(dir: string, setup: { config?: unknown; skills?: unknown[]; models?: string[]; fails?: string }, script = ""): Promise<void> {
+  await fakeAgent(dir, "opencode", script);
+  const bin = join(dir, "agents", "opencode");
+  const code = `#!${process.execPath}
+const fs = require("node:fs");
+const answers = ${JSON.stringify({
+    "debug config": JSON.stringify(setup.config ?? {}),
+    "debug skill": JSON.stringify(setup.skills ?? []),
+    models: (setup.models ?? []).join("\n"),
+  })};
+const asked = process.argv.slice(2).join(" ");
+if (asked in answers) {
+  fs.appendFileSync(${JSON.stringify(join(dir, "queries.jsonl"))}, JSON.stringify({ asked, cwd: process.cwd(), project: process.env.OPENCODE_DISABLE_PROJECT_CONFIG }) + "\\n");
+  ${setup.fails ? `console.error(${JSON.stringify(setup.fails)}); process.exit(1);` : ""}
+  const text = answers[asked];
+  fs.writeSync(1, fs.fstatSync(1).isFile() ? text : text.slice(0, 65536));
+  process.exit(0);
+}
+
+`;
+  const review = (await readFile(bin, "utf8")).split("\n").slice(2).join("\n"); // without its first two lines, already here
+  await writeFile(bin, code + review);
+}

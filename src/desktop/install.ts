@@ -15,26 +15,34 @@ export async function installApp(electron: string, dist: string, platform: NodeJ
 /** Made here instead of downloaded, so macOS does not block it for coming from an unknown developer. */
 async function installMacApp(electron: string, dist: string): Promise<string> {
   const app = macApp();
+  await makeMacApp(electron, join(dist, "icon.icns"), app, async (code) => {
+    await mkdir(code);
+    await writeFile(join(code, "package.json"), JSON.stringify({ name: "local-review", main: "main.cjs" }));
+    await writeFile(join(code, "main.cjs"), loader(join(dist, "desktop.cjs")));
+  });
+  await removeOldApp();
+  return app;
+}
+
+/** A copy of Electron with our name, icon and code. `addCode` creates the folder of the code. */
+export async function makeMacApp(electron: string, icon: string, app: string, addCode: (code: string, resources: string) => Promise<void>, version?: string): Promise<void> {
   const draft = join(dirname(app), `.${APP_NAME}.${process.pid}.app`);
   await mkdir(dirname(app), { recursive: true });
   try {
     await cp(resolve(electron, "../../.."), draft, { recursive: true, verbatimSymlinks: true });
     const contents = join(draft, "Contents");
-    const names = { CFBundleName: APP_NAME, CFBundleDisplayName: APP_NAME, CFBundleIdentifier: "local.review.desktop", CFBundleIconFile: "icon.icns" };
+    const resources = join(contents, "Resources");
+    const names = { CFBundleName: APP_NAME, CFBundleDisplayName: APP_NAME, CFBundleIdentifier: "local.review.desktop", CFBundleIconFile: "icon.icns", ...(version && { CFBundleShortVersionString: version, CFBundleVersion: version }) };
     for (const [key, value] of Object.entries(names)) await run("plutil", ["-replace", key, "-string", value, join(contents, "Info.plist")]);
-    await cp(join(dist, "icon.icns"), join(contents, "Resources/icon.icns"));
-    await rm(join(contents, "Resources/default_app.asar"), { force: true });
-    await mkdir(join(contents, "Resources/app"));
-    await writeFile(join(contents, "Resources/app/package.json"), JSON.stringify({ name: "local-review", main: "main.cjs" }));
-    await writeFile(join(contents, "Resources/app/main.cjs"), loader(join(dist, "desktop.cjs")));
+    await cp(icon, join(resources, "icon.icns"));
+    await rm(join(resources, "default_app.asar"), { force: true });
+    await addCode(join(resources, "app"), resources);
     await run("codesign", ["--force", "--deep", "--sign", "-", draft]); // its contents changed: without this it does not open
     await rm(app, { recursive: true, force: true });
     await rename(draft, app);
-    await removeOldApp();
   } finally {
     await rm(draft, { recursive: true, force: true });
   }
-  return app;
 }
 
 /** Until 0.6 the app had another name. */

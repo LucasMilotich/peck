@@ -49,3 +49,20 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" peck.tgz --verify-tag --generate-notes --title "Peck ${GITHUB_REF_NAME#v}"
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # Apart, so that the release does not wait for a Mac to be free.
+  mac-app:
+    needs: release
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run dmg
+      - run: gh release upload "$GITHUB_REF_NAME" release/Peck.dmg
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -14,7 +14,22 @@ an AI for a review, through the tool you already use.
 
 ## Install
 
-You need Node 22 or later and git 2.36 or later. It runs on macOS and Linux.
+You need git 2.36 or later.
+
+### Mac app
+
+Download [Peck.dmg](https://github.com/LucasMilotich/peck/releases/latest/download/Peck.dmg)
+(about 100 MB, for Macs with Apple silicon), open it, and drag Peck to Applications.
+
+It is not signed with an Apple account, so the first time macOS does not open it. Close
+that warning, go to **System Settings → Privacy & Security**, and press **Open Anyway**.
+
+To use the `peck` and `review` commands, which your LLM needs, choose **Peck → Install the
+Terminal Command…** in the menu bar. To update, download it again.
+
+### With npm
+
+For macOS and Linux, with Node 22 or later:
 
 ```sh
 npm install -g https://github.com/LucasMilotich/peck/releases/latest/download/peck.tgz
@@ -32,7 +47,7 @@ review
 ```
 
 The app opens in its own window on that worktree, and the project is added. The
-first time, it downloads the window (Electron, about 100 MB). Use
+first time, the npm version downloads the window (Electron, about 100 MB). Use
 `review --browser` if you prefer the browser.
 
 The other worktrees of the repo show up by themselves. To add another repo, "Add
@@ -57,7 +72,7 @@ terminal in the folder of the worktree. Closing the window stops the app.
 - **Overview:** every comment of the branch. If the code you commented on
   changed, the comment leaves the diff and stays there with the original code.
 
-### Add it to your applications
+### Add it to your applications (npm)
 
 ```sh
 review install-app

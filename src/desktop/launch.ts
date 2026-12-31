@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { access } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -19,14 +19,28 @@ export async function rememberTerminal(): Promise<void> {
 }
 export const recallTerminal = () => readJson<NodeJS.ProcessEnv>(envFile(), {}).catch(() => ({}) as NodeJS.ProcessEnv);
 
+const SHELL_MS = 5_000;
+
+/** The PATH of a new terminal, for those who never ran the command in one. Null if the shell does not say it. */
+export function askShellForPath(shell = process.env.SHELL || "/bin/zsh"): Promise<string | null> {
+  const mark = "__PECK_PATH__"; // the settings of the user can print other things
+  return new Promise((resolve) => {
+    const child = execFile(shell, ["-ilc", `printf '%s' ${mark} "$PATH" ${mark}`], { timeout: SHELL_MS }, (_error, out) => resolve(out.split(mark)[1] || null));
+    child.stdin?.end();
+  });
+}
+
+/** True in the app that has everything inside: the commands of the package run in Node. */
+export const isStandalone = () => process.versions.electron !== undefined;
+
 /** Path of the Electron program. The first time, this downloads it. */
 export const electronPath = () => createRequire(import.meta.url)("electron") as unknown as string;
 
 /** Opens the window, or brings it to the front, on the project of a folder. False if it could not start. */
 export async function openWindow(cwd: string, entry: string): Promise<boolean> {
-  let command = join(macApp(), "Contents/MacOS/Electron");
+  let command = isStandalone() ? process.execPath : join(macApp(), "Contents/MacOS/Electron");
   let args: string[] = [];
-  const installed = process.platform === "darwin" && (await access(command).then(() => true, () => false));
+  const installed = isStandalone() || process.platform === "darwin" && (await access(command).then(() => true, () => false));
   if (!installed) {
     try {
       command = electronPath();

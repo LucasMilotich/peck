@@ -8,7 +8,7 @@ import { GitError } from "./core/git";
 import { locateComments, ReviewStore, type LocatedComment } from "./core/reviews";
 import { currentWorktree, findRepo, type Worktree } from "./core/worktrees";
 import { installApp } from "./desktop/install";
-import { electronPath, openWindow, rememberTerminal } from "./desktop/launch";
+import { electronPath, isStandalone, openWindow, rememberTerminal } from "./desktop/launch";
 import { ensureServer, entryPoint, openBrowser, serve, stopServer } from "./server/lifecycle";
 
 export interface Io {
@@ -58,6 +58,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         io.out((await stopServer()) ? "App stopped.\n" : "It was not open.\n");
         return 0;
       case "install-app":
+        if (isStandalone()) throw new Error("It is already an app: to keep it, move it to Applications.");
         await rememberTerminal();
         io.out(`App added: ${await installApp(electronPath(), dirname(await entryPoint()))}\n`);
         return 0;

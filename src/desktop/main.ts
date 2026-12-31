@@ -4,11 +4,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { configDir } from "../core/config";
-import { APP_NAME, recallTerminal } from "./launch";
+import { installCommand } from "./command";
+import { APP_NAME, askShellForPath, recallTerminal } from "./launch";
 
 /** Time for the page to finish saving what was being written when it closed. */
 const SAVING_MS = 500;
 const CLI = join(__dirname, "cli.js");
+/** Everything is inside the app, that was downloaded. */
+const standalone = __dirname.startsWith(process.resourcesPath);
 
 app.setName(APP_NAME);
 // Linux pairs the window with the entry of the applications menu, and its icon, by this name.
@@ -71,9 +74,29 @@ async function show(cwd: string): Promise<void> {
   if (process.connected) process.send!("open"); // the command that started the app is waiting
 }
 
+let shellPath: Promise<string | null> | undefined;
+
+/** What the terminal has, even if the command was never run in one. */
+async function terminal(): Promise<NodeJS.ProcessEnv> {
+  const env = await recallTerminal();
+  if (env.PATH || process.platform !== "darwin") return env;
+  const path = await (shellPath ??= askShellForPath());
+  return path ? { ...env, PATH: path } : env;
+}
+
+async function addCommand(): Promise<void> {
+  try {
+    if (!app.isInApplicationsFolder()) throw new Error(`First move ${APP_NAME} to your Applications folder, and open it from there.`);
+    const added = await installCommand(process.execPath, CLI, { path: (await askShellForPath()) ?? process.env.PATH ?? "" });
+    await dialog.showMessageBox({ message: "The command is ready", detail: `Now you, and your LLM, can use it in the terminal:\n${added.join("\n")}` });
+  } catch (e) {
+    dialog.showErrorBox("The command could not be added", (e as Error).message);
+  }
+}
+
 /** Runs the review command with the Node that comes inside Electron. */
 async function review(args: string[], cwd: string): Promise<string> {
-  const env = { ...process.env, ...(await recallTerminal()), ELECTRON_RUN_AS_NODE: "1" };
+  const env = { ...process.env, ...(await terminal()), ELECTRON_RUN_AS_NODE: "1" };
   return new Promise((resolve, reject) => {
     execFile(process.execPath, [CLI, ...args], { cwd, env }, (error, stdout, stderr) => (error ? reject(new Error(stderr.trim() || error.message)) : resolve(stdout)));
   });
@@ -140,9 +163,27 @@ function createWindow(): BrowserWindow {
   return created;
 }
 
+/** The usual one of macOS, with one more entry. */
+const appMenu = (): MenuItemConstructorOptions => ({
+  label: APP_NAME,
+  submenu: [
+    { role: "about" },
+    { type: "separator" },
+    { label: "Install the Terminal Command…", click: () => void addCommand() },
+    { type: "separator" },
+    { role: "services" },
+    { type: "separator" },
+    { role: "hide" },
+    { role: "hideOthers" },
+    { role: "unhide" },
+    { type: "separator" },
+    { role: "quit" },
+  ],
+});
+
 function menu(): MenuItemConstructorOptions[] {
   return [
-    ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
+    ...(process.platform === "darwin" ? [standalone ? appMenu() : { role: "appMenu" as const }] : []),
     { role: "fileMenu" },
     { role: "editMenu" },
     { role: "viewMenu" },

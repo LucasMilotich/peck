@@ -4,6 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import { GitError } from "../core/git";
 import { NotFoundError } from "../core/reviews";
+import { AiReviews } from "./ai-review";
 import { createApi, HttpError } from "./api";
 
 const MAX_BODY = 1_048_576;
@@ -21,7 +22,8 @@ const SECURITY_HEADERS = {
 };
 
 export function createServer(opts: { token: string; uiDir: string; version: string }): http.Server {
-  const api = createApi(opts.version);
+  const ai = new AiReviews();
+  const api = createApi(opts.version, ai);
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     checkOrigin(req);
@@ -34,7 +36,7 @@ export function createServer(opts: { token: string; uiDir: string; version: stri
     send(res, 200, "application/json", JSON.stringify(result ?? null));
   }
 
-  return http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
       const status = statusOf(e);
       if (status === 500) console.error(e);
@@ -42,6 +44,7 @@ export function createServer(opts: { token: string; uiDir: string; version: stri
       else res.destroy();
     });
   });
+  return server.on("close", () => ai.stopAll());
 }
 
 function send(res: ServerResponse, status: number, type: string, body: string | Buffer): void {

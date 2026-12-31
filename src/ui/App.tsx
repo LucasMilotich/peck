@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { flushSync } from "react-dom";
 import { DEFAULT_PREFS, type Prefs } from "../core/prefs";
 import type { ProjectSummary, ReviewState } from "../server/api";
+import { AiNotice, AskAi } from "./AiReview";
 import { ApiError, call, messageOf, readLaunchParams, rememberWorktree, usePolling } from "./api";
 import { DiffList, type DiffListHandle } from "./DiffList";
 import { DraftStore, ReviewContext } from "./drafts";
@@ -116,6 +117,7 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
   const list = useRef<DiffListHandle>(null);
   const version = useRef<string | null>(null);
   const [tab, setTab] = useState<"files" | "overview">("files");
+  const [asking, setAsking] = useState(false);
   /** Belongs to the branch being shown: it is replaced when the worktree switches to another. */
   const [drafts, setDrafts] = useState<DraftStore | null>(null);
 
@@ -180,6 +182,7 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
         {state.worktree.kind === "worktree" && (
           <button title="Open a terminal in this folder" onClick={() => void call("POST", `/wt/${wt}/terminal`).catch((e) => alert(messageOf(e)))}>Terminal</button>
         )}
+        <button disabled={state.files.length === 0 || state.ai?.status === "running"} title="Ask an AI to review these changes" onClick={() => setAsking(true)}>AI review</button>
         <div className="segmented" role="tablist" aria-label="Review sections">
           <button role="tab" aria-selected={tab === "files"} onClick={() => setTab("files")}>Files ({state.files.length})</button>
           <button role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")}>
@@ -201,6 +204,8 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
       {(error ?? state.baseError) && (
         <p className="banner" role="alert">{error ?? `${state.baseError} Using the automatic one.`}</p>
       )}
+      {state.ai && <AiNotice ai={state.ai} onSee={() => setTab("overview")} />}
+      {asking && <AskAi onClose={() => setAsking(false)} />}
       <div className="panel" role="tabpanel" aria-label="Files" hidden={tab !== "files"}>
         {state.files.length === 0 ? (
           <div className="blank">

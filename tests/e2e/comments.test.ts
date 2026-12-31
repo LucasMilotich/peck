@@ -8,6 +8,7 @@ import { addProject } from "../../src/core/config";
 import { ReviewStore } from "../../src/core/reviews";
 import { currentWorktree } from "../../src/core/worktrees";
 import { startBrowser } from "../helpers/browser";
+import { answer, fakeAgent } from "../helpers/agent";
 import { makeRepo, tempDir, type TestRepo } from "../helpers/repo";
 
 let tmp: string;
@@ -340,4 +341,26 @@ test("a file that failed to load is tried again", async () => {
   await file(page, "a.ts").getByRole("alert").waitFor();
   await page.unroute("**/file?*");
   await file(page, "a.ts").getByText("changed", { exact: true }).waitFor(SLOW);
+});
+
+test("asks an AI for a review, and tells it to fix what it found", async () => {
+  await fakeAgent(join(repo.dir, ".."), "claude", `setTimeout(() => { ${answer({ comments: [{ path: "a.ts", side: "new", startLine: 40, endLine: 40, body: "This is a magic number in `changed`" }] })} }, 1500);`);
+  const { page } = await browser.open(repo.dir);
+  await page.getByRole("button", { name: "AI review" }).click();
+  const dialog = page.getByRole("dialog", { name: "AI review" });
+  await dialog.getByLabel(/focus/i).fill("numbers");
+  await dialog.getByRole("button", { name: "Start review" }).click();
+  await page.getByRole("status").getByText("Claude Code is reviewing").waitFor(SLOW);
+  await page.getByRole("status").getByText("Claude Code left 1 comment").waitFor(SLOW);
+  await page.getByRole("button", { name: "See comments" }).click();
+  const thread = overview(page).locator("[data-thread]");
+  await thread.getByText("This is a magic number").waitFor();
+  expect(await thread.locator("code").innerText()).toBe("changed");
+  await thread.getByText("Claude Code", { exact: true }).waitFor();
+  await thread.getByRole("button", { name: "Ask to fix" }).click();
+  await thread.getByText("Please fix this.").waitFor();
+  expect((await saved())[0]!.messages.map((m) => m.author)).toEqual(["llm", "user"]);
+  expect(await thread.getByRole("button", { name: "Ask to fix" }).count()).toBe(0);
+  await page.getByRole("button", { name: "Close notice" }).click();
+  await expect.poll(() => page.getByText("left 1 comment").count()).toBe(0);
 });

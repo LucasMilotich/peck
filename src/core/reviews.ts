@@ -11,6 +11,8 @@ export type Author = "user" | "llm";
 export interface Message {
   id: string;
   author: Author;
+  /** Name of the AI that wrote it, when it is known. */
+  by?: string;
   body: string;
   createdAt: string;
   editedAt: string | null;
@@ -83,6 +85,15 @@ export class ReviewStore {
     const comment: Comment = { id: newId(), anchor, status: "open", messages: [newMessage("user", body)], readCount: 1 };
     await this.update((r) => ({ ...r, comments: [...r.comments, comment] }));
     return comment;
+  }
+
+  /** Adds comments of an AI, all at once. They start as unread. */
+  async addLlmComments(items: { anchor: Anchor; body: string }[], by?: string): Promise<Comment[]> {
+    const added = items.map(({ anchor, body }): Comment => ({
+      id: newId(), anchor, status: "open", messages: [{ ...newMessage("llm", body), ...(by && { by }) }], readCount: 0,
+    }));
+    if (added.length) await this.update((r) => ({ ...r, comments: [...r.comments, ...added] }));
+    return added;
   }
 
   async reply(commentId: string, author: Author, body: string): Promise<Comment> {

@@ -74,6 +74,9 @@ export function Thread({ comment: c }: { comment: LocatedComment }) {
         />
       ) : (
         <div className="actions">
+          {!resolved && !reply && c.messages.every((m) => m.author === "llm") && (
+            <button title="Tells your LLM that you agree, so it fixes this when it reads your comments" onClick={() => void act("POST", "/replies", { body: "Please fix this." })}>Ask to fix</button>
+          )}
           <button onClick={() => drafts.open(key, null)}>{reply ? "Keep writing" : "Reply"}</button>
           <button onClick={() => void act("PATCH", "", { status: resolved ? "open" : "resolved" }).then(() => setExpanded(false))}>
             {resolved ? "Reopen" : "Resolve"}
@@ -99,7 +102,7 @@ function MessageView({ draftKey, message: m, isNew, onEdit }: MessageProps) {
   return (
     <article className="message-item" data-author={m.author}>
       <header>
-        <strong>{m.author === "user" ? "You" : "LLM"}</strong>
+        <strong>{m.author === "user" ? "You" : (m.by ?? "LLM")}</strong>
         <time dateTime={m.createdAt} className="note">{formatTime(m.createdAt)}{m.editedAt && " · edited"}</time>
         {isNew && <span className="tag new">New</span>}
         {m.author === "user" && !edit?.open && (
@@ -115,11 +118,14 @@ function MessageView({ draftKey, message: m, isNew, onEdit }: MessageProps) {
           }}
         />
       ) : (
-        <p className="body">{m.body}</p>
+        <p className="body">{withCode(m.body)}</p>
       )}
     </article>
   );
 }
+
+/** Shows `code` between backticks as code. */
+const withCode = (body: string) => body.split(/`([^`\n]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
 
 function formatTime(iso: string): string {
   const date = new Date(iso);

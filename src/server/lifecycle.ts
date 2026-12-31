@@ -135,6 +135,10 @@ export async function serve(): Promise<void> {
     if (e.code !== "EADDRINUSE") throw e;
     return listen(0);
   });
+  process.once("SIGTERM", () => {
+    server.close(() => process.exit(0)); // also stops the AI reviews
+    server.closeAllConnections();
+  });
   process.send?.({ port: (server.address() as AddressInfo).port });
 }
 

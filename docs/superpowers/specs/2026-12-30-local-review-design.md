@@ -134,3 +134,11 @@ macOS y Linux. Git se invoca con argumentos separados, nunca con shell.
 
 Framework de UI, estructura de módulos, formato interno de los datos, umbral de
 archivo grande y aspecto visual (claro y oscuro según el sistema).
+
+## Review con IA (0.7)
+
+La app corre la herramienta que ya tiene el usuario (Claude Code, Codex o Gemini
+CLI) en modo solo lectura, le pasa el diff numerado por la entrada estándar y
+recibe un JSON. La app valida cada comentario y lo guarda: el LLM nunca escribe.
+Sus hilos son sugerencias: el LLM que programa solo actúa si el usuario respondió
+("Ask to fix"). El estado vive en memoria; cerrar la app corta la review.

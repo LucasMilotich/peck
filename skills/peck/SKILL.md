@@ -1,6 +1,6 @@
 ---
 name: peck
-description: Reads and answers the code review comments that the user left in Peck, a local review app for uncommitted and unpushed git changes. Use when the user asks to check, address, fix or reply to their review comments, mentions Peck or "my comments" on the current changes, or wants to review your changes before a commit, push or pull request.
+description: Reads and answers the code review comments that the user left in Peck, a local review app for uncommitted and unpushed git changes. Use when the user asks to check, address, fix or reply to their review comments, mentions Peck or "my comments" on the current changes, wants to review your changes before a commit, push or pull request, or asks you to review them in Peck.
 license: MIT
 compatibility: Needs git, a terminal and the peck command (https://github.com/LucasMilotich/peck)
 ---
@@ -31,7 +31,9 @@ to install it (https://github.com/LucasMilotich/peck) instead of working around 
 
    Under the location are the commented code (`>`) and the conversation. `llm`
    is you or another agent. If the last message is from `llm`, it is waiting for
-   the user: skip it unless there is something new to say.
+   the user: skip it unless there is something new to say. This includes threads
+   that start with `llm`: they are suggestions of an AI review, and you act on
+   them only once the user has replied that they agree.
 3. Read all of them before you change anything: one may affect another.
 4. For each one, open the file, understand the request and make the change. If
    it is a question, answer it: do not change code only because they asked.
@@ -73,6 +75,24 @@ to install it (https://github.com/LucasMilotich/peck) instead of working around 
 
 When the user wants to look at your changes, run `peck` in the worktree. It opens
 the app on those changes. Then wait: they will tell you when they have commented.
+
+## Review the changes yourself
+
+When the user asks you to review the changes in Peck, leave your comments next to
+the code, where the user will read them:
+
+```sh
+peck comment src/api.ts:12 "This throws when the list is empty: check it first"
+peck comment src/api.ts:12-15 - < note.txt   # several lines, text by stdin
+peck comment --old src/api.ts:8 "This check was lost"   # on a deleted line
+```
+
+- The path is relative to the root of the repo, and the file must have changes.
+  Line numbers are the ones of the current file, or of the old one with `--old`.
+- Run `peck comments --all` first, and do not repeat what is already there.
+- Report real problems: what is wrong, when it happens and how to fix it. Skip
+  praise and matters of taste.
+- Do not fix them in the same step: the user decides which ones matter.
 
 ## Other commands
 

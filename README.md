@@ -4,7 +4,11 @@
 
 Code review of your git changes, on your machine, before you push. See the diff
 of all your projects and worktrees, leave comments, and let your LLM read them,
-fix the code and reply from the terminal. Nothing is uploaded anywhere.
+fix the code and reply from the terminal. You can also ask an AI for a review: its
+comments show up next to yours.
+
+Peck has no server and no account. Your code only leaves your machine if you ask
+an AI for a review, through the tool you already use.
 
 ## Install
 
@@ -61,6 +65,21 @@ On macOS this creates `~/Applications/Peck.app`, to open from the Dock,
 Launchpad or Spotlight. On Linux it adds an entry to the applications menu. It
 runs the installed package, so updating the package updates the app. To remove
 it, delete that file.
+
+## Ask an AI for a review
+
+**AI review** sends your changes to Claude Code, Codex or Gemini CLI, whichever you
+have installed, with your own account. You can tell it what to focus on. It can
+read the project, but not edit it. Meanwhile you can keep
+working; closing the window stops it.
+
+Its comments appear in the diff like yours, with its name. In each one:
+
+- **Ask to fix** tells the LLM that writes your code that you agree. It fixes it the
+  next time you ask it to check your comments. Until then, it leaves it alone.
+- **Reply** to discuss it, or **Resolve** or **Delete** if it is not worth it.
+
+Any other LLM can leave comments too, with `peck comment src/api.ts:12 "text"`.
 
 ## Connect your LLM
 

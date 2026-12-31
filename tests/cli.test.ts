@@ -96,6 +96,17 @@ test("replies as the llm, from arguments or stdin", async () => {
   ]);
 });
 
+test("comments as the llm on a line of the changes", async () => {
+  await repo.write("src/api.ts", code.with(1, "  const x = load(1)").join("\n") + "\n");
+  expect(await run(["comment", "src/api.ts:2-3", "- why 1?"])).toMatchObject({ status: 0, err: "" });
+  expect(await run(["comment", "--old", "src/api.ts:2", "-"], { stdin: "it had\nno arguments\n" })).toMatchObject({ status: 0 });
+  expect((await (await store()).load()).comments).toMatchObject([
+    { readCount: 0, anchor: { side: "new", startLine: 2, endLine: 3 }, messages: [{ author: "llm", body: "- why 1?" }] },
+    { anchor: { side: "old", code: ["  const x = load()"] }, messages: [{ body: "it had\nno arguments" }] },
+  ]);
+  for (const place of ["src/api.ts:90", "src/api.ts", "other.ts:1"]) expect(await run(["comment", place, "x"])).toMatchObject({ status: 1, out: "" });
+});
+
 test("fails with a message on stderr", async () => {
   const outside = await tempDir();
   for (const result of [

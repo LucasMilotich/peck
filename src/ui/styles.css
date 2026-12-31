@@ -194,3 +194,11 @@ body > #root > .blank { height: 100vh; }
 .link:hover:not(:disabled) { background: none; text-decoration: underline; }
 .overview-item pre { margin: 0; padding: 8px 12px; max-height: 240px; overflow: auto; font: 12px/20px var(--mono); border-bottom: 1px solid var(--line); tab-size: 4; }
 .overview-item .thread { max-width: none; margin: 0; border: 0; border-radius: 0; background: none; }
+
+.ai-notice { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.ai-notice > div { flex: 1; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ai-notice button { white-space: nowrap; }
+.dialog textarea { width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); resize: vertical; }
+.spinner { display: inline-block; width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { rotate: 1turn; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

@@ -15,6 +15,8 @@ import {
   type Branch, type Repo, type Worktree,
 } from "../core/worktrees";
 import { highlight, type Token } from "../highlight";
+import { installedAgents } from "./agents";
+import { AiReviews, findAgent, type AiReview } from "./ai-review";
 import { pickFolder } from "./folder-picker";
 import { openTerminal } from "./terminal";
 
@@ -56,6 +58,7 @@ export interface ReviewState {
   files: ChangedFile[];
   comments: LocatedComment[];
   drafts: Draft[];
+  ai: AiReview | null;
   /** Files marked as read that are still as they were. */
   viewed: string[];
   changedSinceViewed: string[];
@@ -80,7 +83,7 @@ interface Context {
 
 type Fields = Record<string, unknown>;
 
-export function createApi(appVersion: string) {
+export function createApi(appVersion: string, ai = new AiReviews()) {
   const repoOf = new Map<string, Repo>();
   /** Last file list of each worktree, valid while its version does not change. */
   const listings = new Map<string, { version: string; base: Base; files: ChangedFile[] }>();
@@ -175,8 +178,23 @@ export function createApi(appVersion: string) {
     return {
       viewed, changedSinceViewed,
       reviewKey: reviewKey(ctx.wt), worktree: ctx.wt, base: ctx.base, chosenBase: review.base, baseError: ctx.baseError,
-      branches, files, comments, drafts: review.drafts, ...versions,
+      branches, files, comments, drafts: review.drafts, ai: ai.get(ctx.store), ...versions,
+      version: withAi(versions.version, ctx.store),
     };
+  }
+
+  /** The screen also shows how the AI review goes, which is not in any file. */
+  const withAi = (version: string, store: ReviewStore) => {
+    const run = ai.get(store);
+    return run ? `${version}:${run.startedAt}:${run.status}` : version;
+  };
+
+  async function startAi(ctx: Context, body: Fields): Promise<void> {
+    const agent = await findAgent(string(body, "agent"));
+    const files = await listFiles(ctx.wt, ctx.base);
+    if (files.length === 0) throw new HttpError(400, "There are no changes to review.");
+    if (ai.get(ctx.store)?.status === "running") throw new HttpError(409, "There is already an AI review running here.");
+    ai.start({ ...ctx, files, comments: ctx.review.comments }, agent, string(body, "focus"));
   }
 
   /** Reuses the last listing: checking the whole diff again for every file would be slow. */
@@ -258,12 +276,16 @@ export function createApi(appVersion: string) {
       case "GET ":
         return state(ctx);
       case "GET version":
-        return { version: (await versionOf(ctx)).version };
+        return { version: withAi((await versionOf(ctx)).version, store) };
       case "GET file":
         return openHighlighted(ctx, url.searchParams.get("path") ?? "");
       case "POST terminal":
         if (ctx.wt.kind === "branch") throw new HttpError(400, "This branch has no worktree: there is no folder to open.");
         return openTerminal(ctx.wt.path);
+      case "POST ai":
+        return startAi(ctx, body);
+      case "DELETE ai":
+        return ai.clear(store);
       case "PUT base": {
         const ref = body.ref === null ? null : string(body, "ref");
         if (ref !== null) await resolveBase(ctx.wt, ref);
@@ -307,6 +329,8 @@ export function createApi(appVersion: string) {
         return { version: appVersion, pid: process.pid };
       case "GET projects":
         return projects();
+      case "GET agents":
+        return installedAgents();
       case "POST pick-folder":
         return pickFolder();
       case "POST projects":

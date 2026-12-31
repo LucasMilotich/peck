@@ -2,7 +2,8 @@ import { dirname } from "node:path";
 import { text } from "node:stream/consumers";
 import { parseArgs } from "node:util";
 import { addProject, getToken } from "./core/config";
-import { resolveBaseOrDefault } from "./core/diff";
+import { makeAnchor } from "./core/anchor";
+import { readFile, resolveBaseOrDefault, splitLines } from "./core/diff";
 import { GitError } from "./core/git";
 import { locateComments, ReviewStore, type LocatedComment } from "./core/reviews";
 import { currentWorktree, findRepo, type Worktree } from "./core/worktrees";
@@ -26,6 +27,8 @@ Usage:
   review install-app                Add the app to your applications (Dock, Launchpad or menu)
   review stop                       Stop the app
   review comments [--json] [--all]  Show the open comments of this branch (--all adds the resolved ones)
+  review comment [--old] <file>:<line>[-<end>] <text>
+                                    Comment on the changes as an LLM (--old: on the code before them)
   review reply <id> <text>          Reply to a comment ("-" reads the text from stdin)
   review instructions               Print instructions for your LLM (CLAUDE.md, AGENTS.md)
 `;
@@ -38,6 +41,8 @@ I leave review comments on the changes of this branch with \`review\`.
 - Read each comment with its code and fix what is needed. The "outdated" ones point to code that has already changed: check whether they still apply.
 - Then reply to each one with \`review reply <id> "<what you did>"\`. For long texts or texts with quotes: \`review reply <id> -\` with the text on stdin.
 - If you disagree or did not change it, reply with the reason.
+- Threads that start with "llm" are suggestions of an AI review: act on them only if I replied that I agree.
+- If I ask you to review the changes, leave each comment with \`review comment <file>:<line> "<text>"\`.
 - Do not mark anything as resolved or edit the review files: I do that.
 `;
 
@@ -61,6 +66,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return 0;
       case "comments":
         await comments(args, io);
+        return 0;
+      case "comment":
+        await comment(args, io);
         return 0;
       case "reply":
         await reply(args, io);
@@ -133,10 +141,28 @@ function formatComment(c: LocatedComment): string {
   return lines.join("\n") + "\n";
 }
 
+const textOf = (words: string[], io: Io) => (words.length === 1 && words[0] === "-" ? text(io.stdin) : words.join(" "));
+
+/** Parsed by hand, like the reply. */
+async function comment(args: string[], io: Io): Promise<void> {
+  const old = args[0] === "--old";
+  const [place = "", ...words] = old ? args.slice(1) : args;
+  const match = place.match(/^(.+):(\d+)(?:-(\d+))?$/);
+  if (!match || words.length === 0) throw new Error("Usage: review comment [--old] <file>:<line>[-<end>] <text>");
+  const [, path, start, end = start] = match;
+  const { repo, worktree } = await currentWorktree(io.cwd);
+  const store = new ReviewStore(repo, worktree);
+  const { base } = await resolveBaseOrDefault(worktree, (await store.load()).base);
+  const { oldText, newText } = await readFile(worktree, base, path!);
+  const anchor = makeAnchor(path!, old ? "old" : "new", Number(start), Number(end), splitLines((old ? oldText : newText) ?? ""));
+  const [added] = await store.addLlmComments([{ anchor, body: await textOf(words, io) }]);
+  io.out(`Comment saved as [${added!.id}].\n`);
+}
+
 /** Parsed by hand so that the text may start with a dash. */
 async function reply([id, ...rest]: string[], io: Io): Promise<void> {
   if (!id || rest.length === 0) throw new Error("Usage: review reply <id> <text>");
-  const body = rest.length === 1 && rest[0] === "-" ? await text(io.stdin) : rest.join(" ");
+  const body = await textOf(rest, io);
   const { repo, worktree } = await currentWorktree(io.cwd);
   const comment = await new ReviewStore(repo, worktree).reply(id, "llm", body);
   io.out(`Reply saved on [${comment.id}].\n`);

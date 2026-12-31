@@ -20,7 +20,7 @@ export class GitError extends Error {
     readonly code: number | null,
     readonly stderr: string,
   ) {
-    super(stderr.trim() || `git ${args[0]} falló`);
+    super(stderr.trim() || `git ${args[0]} failed`);
     this.name = "GitError";
   }
 }

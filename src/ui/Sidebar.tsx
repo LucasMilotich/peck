@@ -4,8 +4,9 @@ import type { Worktree } from "../core/worktrees";
 import type { ProjectSummary, WorktreeSummary } from "../server/api";
 import type { PickedFolder } from "../server/folder-picker";
 import { call, messageOf } from "./api";
+import { matches, Search } from "./Search";
 
-export const branchName = (w: Worktree) => w.branch ?? `sin rama${w.head ? ` (${w.head.slice(0, 7)})` : ""}`;
+export const branchName = (w: Worktree) => w.branch ?? `no branch${w.head ? ` (${w.head.slice(0, 7)})` : ""}`;
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 interface Props {
@@ -18,6 +19,12 @@ interface Props {
 export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
   /** Project whose "add branch or worktree" dialog is open. */
   const [adding, setAdding] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const shown = projects.flatMap((p) => {
+    if (matches(search, p.name)) return [p];
+    const worktrees = p.worktrees.filter((w) => matches(search, describeForSearch(p, w)));
+    return worktrees.length ? [{ ...p, worktrees }] : [];
+  });
   const hideBranch = async (p: ProjectSummary, w: WorktreeSummary) => {
     try {
       await call("DELETE", `/projects/${p.id}/branches?name=${encodeURIComponent(w.branch!)}`);
@@ -28,10 +35,10 @@ export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
     }
   };
   const remove = async (p: ProjectSummary) => {
-    if (!confirm(`¿Quitar ${p.name} de la lista? El repo y sus comentarios no se borran.`)) return;
+    if (!confirm(`Remove ${p.name} from the list? The repo and its comments are not deleted.`)) return;
     try {
       await call("DELETE", `/projects/${p.id}`);
-      if (p.worktrees.some((w) => w.id === selected)) onSelect(null);
+      if (projects.find((o) => o.id === p.id)?.worktrees.some((w) => w.id === selected)) onSelect(null);
       await onChanged();
     } catch (e) {
       alert(messageOf(e));
@@ -39,15 +46,17 @@ export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
   };
 
   return (
-    <nav className="sidebar" aria-label="Proyectos">
+    <nav className="sidebar" aria-label="Projects">
+      {projects.length > 0 && <Search label="Search projects and branches" value={search} onChange={setSearch} />}
       <div className="projects">
-        {projects.map((p) => (
+        {projects.length > 0 && shown.length === 0 && <p className="note no-match">Nothing matches.</p>}
+        {shown.map((p) => (
           <section key={p.id}>
             <div className="project">
               <h2 title={p.commonDir}>{p.name}</h2>
-              <button className="quiet reveal" aria-label={`Quitar ${p.name}`} title="Quitar de la lista" onClick={() => void remove(p)}>×</button>
+              <button className="quiet reveal" aria-label={`Remove ${p.name}`} title="Remove from the list" onClick={() => void remove(p)}>×</button>
               {p.available && (
-                <button className="quiet plus-button" aria-label={`Agregar rama o worktree a ${p.name}`} title="Agregar rama o worktree" onClick={() => setAdding(p.id)}>+</button>
+                <button className="quiet plus-button" aria-label={`Add branch or worktree to ${p.name}`} title="Add branch or worktree" onClick={() => setAdding(p.id)}>+</button>
               )}
             </div>
             {p.error && <p className="note">{p.error}</p>}
@@ -57,15 +66,15 @@ export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
                   className="worktree"
                   aria-current={w.id === selected}
                   disabled={w.missing}
-                  title={w.error ?? (w.kind === "branch" ? `${w.branch} (sin worktree)` : w.path)}
+                  title={w.error ?? (w.kind === "branch" ? `${w.branch} (no worktree)` : w.path)}
                   onClick={() => onSelect(w.id)}
                 >
                   <span className="branch">{branchName(w)}</span>
                   <span className="note">{describe(w)}</span>
-                  {w.unread > 0 && <span className="unread">{plural(w.unread, "respuesta nueva", "respuestas nuevas")}</span>}
+                  {w.unread > 0 && <span className="unread">{plural(w.unread, "new reply", "new replies")}</span>}
                 </button>
                 {w.kind === "branch" && (
-                  <button className="quiet reveal" aria-label={`Quitar ${w.branch} de la lista`} title="Quitar de la lista. La rama no se borra." onClick={() => void hideBranch(p, w)}>×</button>
+                  <button className="quiet reveal" aria-label={`Remove ${w.branch} from the list`} title="Remove from the list. The branch is not deleted." onClick={() => void hideBranch(p, w)}>×</button>
                 )}
               </div>
             ))}
@@ -87,11 +96,14 @@ export function Sidebar({ projects, selected, onSelect, onChanged }: Props) {
   );
 }
 
+const describeForSearch = (p: ProjectSummary, w: WorktreeSummary) =>
+  `${p.name} ${branchName(w)} ${w.kind === "worktree" ? w.path.slice(w.path.lastIndexOf("/") + 1) : ""}`;
+
 function describe(w: WorktreeSummary): string {
   if (w.error) return w.error;
-  const parts = w.kind === "branch" ? ["Sin worktree"] : [];
-  parts.push(w.files ? plural(w.files, "archivo", "archivos") : "Sin cambios");
-  if (w.openComments) parts.push(plural(w.openComments, "comentario", "comentarios"));
+  const parts = w.kind === "branch" ? ["No worktree"] : [];
+  parts.push(w.files ? plural(w.files, "file", "files") : "No changes");
+  if (w.openComments) parts.push(plural(w.openComments, "comment", "comments"));
   return parts.join(" · ");
 }
 
@@ -122,7 +134,7 @@ function AddProject({ onAdded }: { onAdded(): Promise<void> }) {
       const picked = await call<PickedFolder>("POST", "/pick-folder");
       if (picked.status === "picked") await add(picked.path);
       else if (picked.status === "unavailable") {
-        setError(open ? "No pudimos abrir el selector de carpetas. Escribí la ruta." : null);
+        setError(open ? "We could not open the folder picker. Type the path." : null);
         setOpen(true);
       }
     } catch (e) {
@@ -135,7 +147,7 @@ function AddProject({ onAdded }: { onAdded(): Promise<void> }) {
   if (!open)
     return (
       <button className="add" disabled={picking} onClick={() => void pick()}>
-        {picking ? "Eligiendo carpeta…" : "Agregar proyecto"}
+        {picking ? "Choosing folder…" : "Add project"}
       </button>
     );
   const submit = (e: FormEvent) => {
@@ -145,14 +157,14 @@ function AddProject({ onAdded }: { onAdded(): Promise<void> }) {
   return (
     <form className="add-form" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
       <label>
-        Carpeta del repo
-        <input autoFocus value={path} placeholder="~/code/mi-api" spellCheck={false} onChange={(e) => setPath(e.target.value)} />
+        Repo folder
+        <input autoFocus value={path} placeholder="~/code/my-api" spellCheck={false} onChange={(e) => setPath(e.target.value)} />
       </label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
-        <button className="primary" disabled={!path.trim()}>Agregar</button>
-        <button type="button" disabled={picking} onClick={() => void pick()}>Elegir carpeta</button>
-        <button type="button" className="quiet" onClick={() => setOpen(false)}>Cancelar</button>
+        <button className="primary" disabled={!path.trim()}>Add</button>
+        <button type="button" disabled={picking} onClick={() => void pick()}>Choose folder</button>
+        <button type="button" className="quiet" onClick={() => setOpen(false)}>Cancel</button>
       </div>
     </form>
   );

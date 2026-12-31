@@ -39,7 +39,7 @@ async function findRunning(): Promise<(Running & { version: string }) | null> {
     return { port: state.port, pid, version };
   } catch (e) {
     if ((e as Error).name !== "TimeoutError") return null;
-    throw new Error(`La app está abierta (proceso ${state.pid}) pero no responde. Probá de nuevo en un rato o terminá ese proceso.`);
+    throw new Error(`The app is open (process ${state.pid}) but not responding. Try again in a while or end that process.`);
   }
 }
 
@@ -80,7 +80,7 @@ async function kill(pid: number): Promise<void> {
     if (!(await findRunning())) return;
     await sleep(25);
   }
-  throw new Error(`El servidor anterior (proceso ${pid}) no se apagó.`);
+  throw new Error(`The previous server (process ${pid}) did not stop.`);
 }
 
 async function start(): Promise<number> {
@@ -94,7 +94,7 @@ async function start(): Promise<number> {
       stdio: ["ignore", log.fd, log.fd, "ipc"],
     });
     const port = await new Promise<number>((resolve, reject) => {
-      const fail = () => reject(new Error(`La app no pudo arrancar. Mirá el detalle en ${logFile()}`));
+      const fail = () => reject(new Error(`The app could not start. See the details in ${logFile()}`));
       const timer = setTimeout(() => {
         child.kill();
         fail();

@@ -96,11 +96,11 @@ export function createApi(appVersion: string) {
         (branch !== undefined ? await branchTarget(repo, branch) : undefined);
       if (!wt) continue;
       repoOf.set(id, repo);
-      if (wt.missing && wt.kind === "branch") throw new HttpError(404, `La rama ${wt.branch} ya no existe.`);
-      if (wt.missing) throw new HttpError(404, `La carpeta ${wt.path} ya no existe.`);
+      if (wt.missing && wt.kind === "branch") throw new HttpError(404, `The branch ${wt.branch} no longer exists.`);
+      if (wt.missing) throw new HttpError(404, `The folder ${wt.path} no longer exists.`);
       return { repo, wt };
     }
-    throw new HttpError(404, "No encontramos ese worktree. Puede que se haya borrado.");
+    throw new HttpError(404, "We could not find that worktree. It may have been deleted.");
   }
 
   async function openContext(repo: Repo, wt: Worktree): Promise<Context> {
@@ -120,7 +120,7 @@ export function createApi(appVersion: string) {
 
   async function summarize(repo: Repo, wt: Worktree): Promise<WorktreeSummary> {
     const summary = { ...wt, files: 0, openComments: 0, unread: 0, error: null };
-    if (wt.missing) return { ...summary, error: wt.kind === "branch" ? "La rama ya no existe." : "La carpeta ya no existe." };
+    if (wt.missing) return { ...summary, error: wt.kind === "branch" ? "The branch no longer exists." : "The folder no longer exists." };
     try {
       const ctx = await openContext(repo, wt);
       const files = await filesAt(ctx, (await versionOf(ctx)).filesVersion);
@@ -139,7 +139,7 @@ export function createApi(appVersion: string) {
   async function projects(): Promise<ProjectSummary[]> {
     const result: ProjectSummary[] = [];
     for (const project of await listProjects()) {
-      const summary: ProjectSummary = { ...project, worktrees: [], error: project.available ? null : "No se encuentra el repo." };
+      const summary: ProjectSummary = { ...project, worktrees: [], error: project.available ? null : "The repo cannot be found." };
       try {
         const worktrees = project.available ? await listWorktrees(project) : [];
         if (project.available)
@@ -185,7 +185,7 @@ export function createApi(appVersion: string) {
       listings.set(ctx.wt.id, files);
     }
     const file = files.files.find((f) => f.path === path);
-    if (!file) throw new HttpError(404, `"${path}" ya no tiene cambios.`);
+    if (!file) throw new HttpError(404, `"${path}" no longer has changes.`);
     return { file, files: files.files };
   }
 
@@ -214,13 +214,13 @@ export function createApi(appVersion: string) {
     const end = Number(body.endLine);
     const current = lines.slice(start - 1, end);
     if (!Array.isArray(expected) || expected.length !== current.length || current.some((l, i) => l !== expected[i]))
-      throw new HttpError(409, "El código cambió mientras escribías. Tu texto sigue acá: revisá la línea y volvé a guardar.");
+      throw new HttpError(409, "The code changed while you were writing. Your text is still here: check the line and save again.");
     return ctx.store.addComment(makeAnchor(path, side, start, end, lines), string(body, "body"));
   }
 
   async function projectRoute(id: string, route: string, url: URL, body: Fields): Promise<unknown> {
     const project = (await listProjects()).find((p) => p.id === id && p.available);
-    if (!project) throw new HttpError(404, "No encontramos ese proyecto.");
+    if (!project) throw new HttpError(404, "We could not find that project.");
     switch (route) {
       case "GET branches": {
         const [branches, main, location] = await Promise.all([
@@ -233,7 +233,7 @@ export function createApi(appVersion: string) {
         const worktree = (await listWorktrees(project)).find((w) => w.branch === name && !w.missing);
         if (worktree) return { id: worktree.id };
         const branch = await branchTarget(project, name);
-        if (branch.missing) throw new HttpError(400, `No existe la rama "${name}".`);
+        if (branch.missing) throw new HttpError(400, `The branch "${name}" does not exist.`);
         await setBranchShown(id, name, true);
         return { id: branch.id };
       }
@@ -244,7 +244,7 @@ export function createApi(appVersion: string) {
         return { id: (await createWorktree(project, string(body, "branch"), from, expandHome(string(body, "path")))).id };
       }
       default:
-        throw new HttpError(404, "No encontrado.");
+        throw new HttpError(404, "Not found.");
     }
   }
 
@@ -285,7 +285,7 @@ export function createApi(appVersion: string) {
       case "PATCH comments/:id/messages/:id":
         return store.editMessage(id, subId, string(body, "body"));
       default:
-        throw new HttpError(404, "No encontrado.");
+        throw new HttpError(404, "Not found.");
     }
   }
 
@@ -313,12 +313,12 @@ export function createApi(appVersion: string) {
         return setPrefs(parsePrefs(body));
     }
     if (root === "projects" && id) return projectRoute(id, `${method} ${rest.join("/")}`, url, body);
-    if (root !== "wt" || !id) throw new HttpError(404, "No encontrado.");
+    if (root !== "wt" || !id) throw new HttpError(404, "Not found.");
     const { repo, wt } = await findWorktree(id);
     if (expectedKey !== null && method !== "GET" && expectedKey !== reviewKey(wt)) {
-      if (!/^(branch|worktree):./.test(expectedKey)) throw new HttpError(400, "Review inválida.");
+      if (!/^(branch|worktree):./.test(expectedKey)) throw new HttpError(400, "Invalid review.");
       if (method === "PUT" && rest[0] === "drafts") return saveDraft(new ReviewStore(repo, wt, expectedKey), body);
-      throw new HttpError(409, "El worktree cambió de rama. Tu texto quedó guardado como borrador en la rama anterior.");
+      throw new HttpError(409, "The worktree switched branches. Your text was kept as a draft on the previous branch.");
     }
     return worktreeRoute(await openContext(repo, wt), method, rest, url, body);
   };
@@ -330,7 +330,7 @@ function parsePrefs(body: Fields): Partial<Prefs> {
   for (const name of ["sidebarWidth", "filesWidth"] as const) {
     const value = body[name];
     if (value === undefined) continue;
-    if (typeof value !== "number" || !(value >= 100 && value <= 2_000)) throw new HttpError(400, `"${name}" no es un ancho válido.`);
+    if (typeof value !== "number" || !(value >= 100 && value <= 2_000)) throw new HttpError(400, `"${name}" is not a valid width.`);
     prefs[name] = value;
   }
   return prefs;
@@ -342,13 +342,13 @@ function saveDraft(store: ReviewStore, body: Fields): Promise<void> {
 
 function string(body: Fields, name: string): string {
   const value = body[name];
-  if (typeof value !== "string") throw new HttpError(400, `Falta "${name}".`);
+  if (typeof value !== "string") throw new HttpError(400, `"${name}" is missing.`);
   return value;
 }
 
 function oneOf<const T extends string>(body: Fields, name: string, values: readonly T[]): T {
   const value = body[name];
-  if (!values.includes(value as T)) throw new HttpError(400, `"${name}" tiene que ser ${values.join(" o ")}.`);
+  if (!values.includes(value as T)) throw new HttpError(400, `"${name}" must be ${values.join(" or ")}.`);
   return value as T;
 }
 

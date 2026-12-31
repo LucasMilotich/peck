@@ -1,80 +1,82 @@
 # local-review
 
-Code review de tus cambios de git, en tu máquina, antes de pushear. Ves el diff
-de todos tus proyectos y worktrees, dejás comentarios, y tu LLM los lee, corrige
-y responde desde la terminal. No sube nada a ningún lado.
+Code review of your git changes, on your machine, before you push. See the diff
+of all your projects and worktrees, leave comments, and let your LLM read them,
+fix the code and reply from the terminal. Nothing is uploaded anywhere.
 
-## Instalar
+## Install
 
-Necesitás Node 22 o más y git 2.36 o más. Anda en macOS y Linux.
+You need Node 22 or later and git 2.36 or later. It runs on macOS and Linux.
 
 ```sh
-git clone <este repo> && cd local-review
-npm install        # también compila la app
-npm install -g .   # deja el comando review disponible
+git clone <this repo> && cd local-review
+npm install        # also builds the app
+npm install -g .   # makes the review command available
 ```
 
-La app usa la carpeta clonada, así que no la borres. Para actualizar: `git pull && npm install`.
+The app uses the cloned folder, so do not delete it. To update: `git pull && npm install`.
 
-## Usar
+## Use
 
 ```sh
-cd ~/code/mi-api   # cualquier carpeta de un repo o worktree
+cd ~/code/my-api   # any folder of a repo or worktree
 review
 ```
 
-Se abre el navegador en ese worktree y el proyecto queda agregado. Los demás
-worktrees del repo aparecen solos. Para sumar otro repo, "Agregar proyecto" abre el
-selector de carpetas del sistema (en Linux usa zenity o kdialog).
+The browser opens on that worktree and the project is added. The other worktrees
+of the repo show up by themselves. To add another repo, "Add project" opens the
+folder picker of your system (on Linux it uses zenity or kdialog).
 
-El **+** al lado de cada proyecto abre cualquier rama, aunque no tenga worktree
-(se ven sus commits, sin tocar tus carpetas), o crea un worktree para una rama
-existente o nueva. Los bordes de los paneles se arrastran para cambiar el ancho;
-doble clic lo restablece. `review stop` apaga la app.
+The **+** next to each project opens any branch, even without a worktree (you see
+its commits, and your folders are not touched), or creates a worktree for an
+existing or new branch. Drag the edges of the panels to change their width;
+double click resets it. `review stop` stops the app.
 
-- **Qué se compara:** todo lo que no pusheaste, incluso lo que no commiteaste. Si
-  la rama no está en el remoto, se compara contra el punto donde salió de la
-  principal. Podés elegir otra base arriba.
-- **Comentar:** clic en un número de línea. Para varias, arrastrá o usá
-  shift+clic. Cmd/Ctrl+Enter guarda.
-- **Leído:** marca un archivo como revisado y lo colapsa. Si el archivo cambia
-  después, se desmarca solo y te avisa.
-- **Overview:** todos los comentarios de la rama. Si el código que comentaste
-  cambió, el comentario sale del diff y queda ahí con el código original.
+- **What is compared:** everything you have not pushed, even if you have not
+  committed it. If the branch is not on the remote, it is compared against the
+  point where it left the main one. You can pick another base at the top.
+- **Comment:** click a line number. For several lines, drag or use shift+click.
+  Cmd/Ctrl+Enter saves.
+- **Search:** the left panel filters projects, branches and worktrees. The file
+  list filters by name or path, and Enter goes to the first match.
+- **Read:** marks a file as reviewed and collapses it. If the file changes later,
+  the mark goes away and the app tells you.
+- **Overview:** every comment of the branch. If the code you commented on
+  changed, the comment leaves the diff and stays there with the original code.
 
-## Conectar tu LLM
+## Connect your LLM
 
-Sirve cualquiera que pueda usar la terminal. Agregá las instrucciones a tu repo:
+Any LLM that can use the terminal works. Add the instructions to your repo:
 
 ```sh
-review instructions >> CLAUDE.md   # o AGENTS.md
+review instructions >> CLAUDE.md   # or AGENTS.md
 ```
 
-Después pedile: "revisá mis comentarios". Los comandos que usa:
+Then ask it: "check my review comments". The commands it uses:
 
 ```sh
 review comments [--json] [--all]
-review reply <id> "lo moví a api.ts"
-echo "texto largo" | review reply <id> -
+review reply <id> "moved it to api.ts"
+echo "long text" | review reply <id> -
 ```
 
-Cada worktree ve solo los comentarios de su rama. Resolver es cosa tuya: no hay
-comando para eso. Si tu agente corre en un sandbox, necesita permiso para
-escribir en `.git/local-review` del repo principal.
+Each worktree only sees the comments of its branch. Resolving is up to you: there
+is no command for it. If your agent runs in a sandbox, it needs permission to
+write to `.git/local-review` in the main repo.
 
-## Dónde se guarda todo
+## Where everything is stored
 
-| Qué | Dónde |
+| What | Where |
 |---|---|
-| Comentarios, respuestas, borradores y base elegida | `.git/local-review/` del repo (nunca se commitea) |
-| Proyectos y preferencias | `~/.config/local-review/` |
+| Comments, replies, drafts, read files and chosen base | `.git/local-review/` in the repo (never committed) |
+| Projects and preferences | `~/.config/local-review/` |
 
-Límites conocidos: si renombrás una rama, sus comentarios quedan con el nombre
-anterior; y si borrás el repo, se borran con él.
+Known limits: if you rename a branch, its comments stay under the old name; and
+if you delete the repo, they are deleted with it.
 
-## Desarrollo
+## Development
 
 ```sh
-npm test            # usa repos temporales y Chromium (npx playwright install chromium)
+npm test            # uses temporary repos and Chromium (npx playwright install chromium)
 npm run typecheck
 ```

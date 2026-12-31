@@ -7,7 +7,7 @@ const LOCK_TIMEOUT_MS = 5_000;
 
 export class CorruptFileError extends Error {
   constructor(file: string) {
-    super(`El archivo ${file} está dañado. No se modificó: revisalo o movelo a otro lugar para seguir.`);
+    super(`The file ${file} is damaged. It was left untouched: fix it or move it elsewhere to continue.`);
     this.name = "CorruptFileError";
   }
 }
@@ -52,7 +52,7 @@ export async function withLock<T>(file: string, fn: () => Promise<T>, timeoutMs 
     release = await acquire(`${file}.lock`, timeoutMs);
   } catch (e) {
     if (["EACCES", "EPERM", "EROFS"].includes(codeOf(e) ?? ""))
-      throw new Error(`No hay permiso para escribir en ${dirname(file)}. Si esto corre en un sandbox, habilitá la escritura en esa carpeta.`);
+      throw new Error(`No permission to write in ${dirname(file)}. If this runs in a sandbox, allow writing to that folder.`);
     throw e;
   }
   try {
@@ -89,7 +89,7 @@ async function acquire(lock: string, timeoutMs: number): Promise<() => Promise<v
       }
       if (await holderIsDead(lock)) await discardDeadLock(lock);
       else if (Date.now() > deadline)
-        throw new Error(`Los datos están en uso por otro proceso. Si no hay ninguno, borrá ${lock}`);
+        throw new Error(`The data is in use by another process. If there is none, delete ${lock}`);
       else await sleep(5 + Math.random() * 20);
     }
   } finally {

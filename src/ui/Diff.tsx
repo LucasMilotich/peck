@@ -85,7 +85,7 @@ export function Diff({ content, view, full, revealed, onReveal, comments, focusI
         data-type={type}
         data-selected={isSelected(target, targetLine) || undefined}
         role={label ? "button" : undefined}
-        aria-label={label ? `Comentar línea ${line}${target === "old" ? " (lado viejo)" : ""}` : undefined}
+        aria-label={label ? `Comment on line ${line}${target === "old" ? " (old side)" : ""}` : undefined}
         onMouseDown={(e) => onPress(e, target, targetLine)}
         onMouseEnter={() => onEnter(target, targetLine)}
       >
@@ -144,7 +144,7 @@ export function Diff({ content, view, full, revealed, onReveal, comments, focusI
     <>
       {lost.map((d) => <NewComment key={d.key} draftKey={d.key} open={d.open} anchor={d.anchor} place={null} />)}
       {rows.length === 0 ? (
-        <p className="message">{content.file.status === "added" ? "Archivo vacío." : "No cambió ninguna línea."}</p>
+        <p className="message">{content.file.status === "added" ? "Empty file." : "No lines changed."}</p>
       ) : view === "unified" ? (
         <table className="diff" data-view="unified">
           <colgroup><col className="num" /><col className="num" /><col /></colgroup>
@@ -217,12 +217,12 @@ function Gap({ row, total, span, onReveal }: { row: GapRow; total: number; span:
     <tr className="gap">
       <td colSpan={span}>
         {row.count > STEP && from > 1 && (
-          <button aria-label={`Mostrar ${STEP} líneas hacia abajo`} title={`Mostrar ${STEP} más`} onClick={() => reveal(from, from + STEP - 1)}>↓</button>
+          <button aria-label={`Show ${STEP} lines down`} title={`Show ${STEP} more`} onClick={() => reveal(from, from + STEP - 1)}>↓</button>
         )}
         {row.count > STEP && to < total && (
-          <button aria-label={`Mostrar ${STEP} líneas hacia arriba`} title={`Mostrar ${STEP} más`} onClick={() => reveal(to - STEP + 1, to)}>↑</button>
+          <button aria-label={`Show ${STEP} lines up`} title={`Show ${STEP} more`} onClick={() => reveal(to - STEP + 1, to)}>↑</button>
         )}
-        <button onClick={() => reveal(from, to)}>Mostrar {plural(row.count, "línea sin cambios", "líneas sin cambios")}</button>
+        <button onClick={() => reveal(from, to)}>Show {plural(row.count, "unchanged line", "unchanged lines")}</button>
       </td>
     </tr>
   );

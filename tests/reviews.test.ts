@@ -74,17 +74,17 @@ test("reply accepts a unique id prefix of at least four characters", async () =>
   const s = await store();
   const c = await s.addComment(anchor(), "x");
   expect((await s.reply(c.id.slice(0, 4), "llm", "ok")).messages).toHaveLength(2);
-  await expect(s.reply(c.id.slice(0, 3), "llm", "ok")).rejects.toThrow(/4 caracteres/);
+  await expect(s.reply(c.id.slice(0, 3), "llm", "ok")).rejects.toThrow(/4 characters/);
   await expect(s.reply("zzzzzzzz", "llm", "ok")).rejects.toThrow("zzzzzzzz");
   await updateJson(s.file, await s.load(), (r) => ({ ...r, comments: [{ ...c, id: "abcd1111" }, { ...c, id: "abcd2222" }] }));
-  await expect(s.reply("abcd", "llm", "ok")).rejects.toThrow(/más de un/);
+  await expect(s.reply("abcd", "llm", "ok")).rejects.toThrow(/more than one/i);
 });
 
 test("rejects empty bodies and editing llm messages", async () => {
   const s = await store();
-  await expect(s.addComment(anchor(), "  \n")).rejects.toThrow(/vacío/);
+  await expect(s.addComment(anchor(), "  \n")).rejects.toThrow(/empty/);
   const c = await s.addComment(anchor(), "x");
-  await expect(s.reply(c.id, "llm", "")).rejects.toThrow(/vacío/);
+  await expect(s.reply(c.id, "llm", "")).rejects.toThrow(/empty/);
   const replied = await s.reply(c.id, "llm", "mine");
   await expect(s.editMessage(c.id, replied.messages[1]!.id, "forged")).rejects.toThrow();
 });

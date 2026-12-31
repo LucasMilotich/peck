@@ -21,11 +21,11 @@ export function Overview({ state, onGo }: Props) {
   return (
     <div className="overview">
       <div className="overview-head">
-        <div className="segmented" role="group" aria-label="Qué comentarios mostrar">
-          <button aria-pressed={!all} onClick={() => setAll(false)}>Abiertos</button>
-          <button aria-pressed={all} onClick={() => setAll(true)}>Todos</button>
+        <div className="segmented" role="group" aria-label="Which comments to show">
+          <button aria-pressed={!all} onClick={() => setAll(false)}>Open</button>
+          <button aria-pressed={all} onClick={() => setAll(true)}>All</button>
         </div>
-        <p className="note">Tu LLM los lee con <code>review comments</code> y responde con <code>review reply</code>.</p>
+        <p className="note">Your LLM reads them with <code>review comments</code> and answers with <code>review reply</code>.</p>
       </div>
       {drafts.map((d) => (
         <DraftItem key={d.key} draft={d} onGo={inDiff.has(d.anchor!.path) ? () => onGo(d.anchor!.path, null) : null} />
@@ -38,11 +38,11 @@ export function Overview({ state, onGo }: Props) {
           <section className="overview-item" key={c.id}>
             <header>
               {reachable ? <button className="link" onClick={() => onGo(c.path, c.id)}>{where}</button> : <span className="where">{where}</span>}
-              {side === "old" && <span className="tag">Lado viejo</span>}
+              {side === "old" && <span className="tag">Old side</span>}
               {c.outdated ? (
-                <span className="tag" title="El código que comentaste ya no está. Este es el original.">Desactualizado</span>
+                <span className="tag" title="The code you commented on is gone. This is the original.">Outdated</span>
               ) : (
-                !reachable && <span className="tag" title="El archivo ya no tiene cambios en esta review.">Fuera del diff</span>
+                !reachable && <span className="tag" title="The file no longer has changes in this review.">Not in the diff</span>
               )}
             </header>
             <pre>{code.join("\n")}</pre>
@@ -52,8 +52,8 @@ export function Overview({ state, onGo }: Props) {
       })}
       {shown.length + drafts.length === 0 && (
         <div className="blank">
-          <h2>{state.comments.length ? "No quedan comentarios abiertos" : "Todavía no hay comentarios"}</h2>
-          <p>Para dejar uno, hacé clic en un número de línea del diff. Arrastrá para elegir varias.</p>
+          <h2>{state.comments.length ? "No open comments left" : "No comments yet"}</h2>
+          <p>To leave one, click a line number in the diff. Drag to select several.</p>
         </div>
       )}
     </div>
@@ -72,12 +72,12 @@ function DraftItem({ draft, onGo }: { draft: DraftView; onGo: (() => void) | nul
     <section className="overview-item">
       <header>
         {onGo ? <button className="link" onClick={onGo}>{where}</button> : <span className="where">{where}</span>}
-        <span className="tag">Borrador</span>
+        <span className="tag">Draft</span>
       </header>
       <pre>{code.join("\n")}</pre>
       <div className="thread">
         <p className="body">{body}</p>
-        <div className="actions"><button onClick={() => drafts.discard(draft.key)}>Descartar</button></div>
+        <div className="actions"><button onClick={() => drafts.discard(draft.key)}>Discard</button></div>
       </div>
     </section>
   );

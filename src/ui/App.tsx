@@ -51,8 +51,8 @@ export function App() {
   if (problem?.status === 401)
     return (
       <main className="blank">
-        <h1>Review local</h1>
-        <p>Abrí la app con el comando <code>review</code> desde tu terminal.</p>
+        <h1>Local review</h1>
+        <p>Open the app with the <code>review</code> command from your terminal.</p>
       </main>
     );
 
@@ -61,7 +61,7 @@ export function App() {
       {problem && <p className="banner" role="alert">{problem.message}</p>}
       <Sidebar projects={projects ?? []} selected={selected} onSelect={select} onChanged={loadProjects} />
       <Resizer
-        label="Ancho de proyectos"
+        label="Projects width"
         width={prefs.sidebarWidth}
         initial={DEFAULT_PREFS.sidebarWidth}
         onResize={(sidebarWidth) => changePrefs({ sidebarWidth }, false)}
@@ -72,8 +72,8 @@ export function App() {
       ) : (
         projects && (
           <main className="blank">
-            <h1>Agregá tu primer proyecto</h1>
-            <p>Usá "Agregar proyecto", o corré <code>review</code> dentro de cualquier repo.</p>
+            <h1>Add your first project</h1>
+            <p>Use "Add project", or run <code>review</code> inside any repo.</p>
           </main>
         )
       )}
@@ -139,12 +139,12 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
 
   const review = useMemo(() => drafts && { wt, drafts, reload, onChanged }, [wt, drafts, reload, onChanged]);
 
-  if (!state || !review) return <main className="blank">{error ? <p role="alert">{error}</p> : <p>Cargando…</p>}</main>;
+  if (!state || !review) return <main className="blank">{error ? <p role="alert">{error}</p> : <p>Loading…</p>}</main>;
 
   const changeBase = async (ref: string | null) => {
     await call("PUT", `/wt/${wt}/base`, { ref }).then(reload).catch((e) => setError(messageOf(e)));
   };
-  const automatic = state.chosenBase === null || state.baseError ? (state.base.ref ?? "todo el repo") : null;
+  const automatic = state.chosenBase === null || state.baseError ? (state.base.ref ?? "the whole repo") : null;
 
   const open = state.comments.filter((c) => c.status === "open").length;
   const goToThread = (path: string, id: string | null) => {
@@ -159,43 +159,43 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
         <div className="title">
           <h1>{branchName(state.worktree)}</h1>
           {state.worktree.kind === "branch" ? (
-            <span className="path">Rama sin worktree: se ven solo sus commits</span>
+            <span className="path">Branch with no worktree: only its commits are shown</span>
           ) : (
             <span className="path" title={state.worktree.path}>{state.worktree.path}</span>
           )}
         </div>
-        <div className="segmented" role="tablist" aria-label="Secciones de la review">
-          <button role="tab" aria-selected={tab === "files"} onClick={() => setTab("files")}>Archivos ({state.files.length})</button>
+        <div className="segmented" role="tablist" aria-label="Review sections">
+          <button role="tab" aria-selected={tab === "files"} onClick={() => setTab("files")}>Files ({state.files.length})</button>
           <button role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")}>
-            Overview{open > 0 && ` (${open} ${open === 1 ? "abierto" : "abiertos"})`}
+            Overview{open > 0 && ` (${open} open)`}
           </button>
         </div>
         <label className="base">
-          Comparar contra
+          Compare against
           <select value={state.baseError ? "" : (state.chosenBase ?? "")} onChange={(e) => void changeBase(e.target.value || null)}>
-            <option value="">Automática{automatic && ` (${automatic})`}</option>
+            <option value="">Automatic{automatic && ` (${automatic})`}</option>
             {state.branches.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
         </label>
-        <div className="segmented" role="group" aria-label="Vista del diff">
-          <button aria-pressed={view === "unified"} onClick={() => onPrefs({ view: "unified" })}>Unificado</button>
-          <button aria-pressed={view === "split"} onClick={() => onPrefs({ view: "split" })}>Lado a lado</button>
+        <div className="segmented" role="group" aria-label="Diff view">
+          <button aria-pressed={view === "unified"} onClick={() => onPrefs({ view: "unified" })}>Unified</button>
+          <button aria-pressed={view === "split"} onClick={() => onPrefs({ view: "split" })}>Side by side</button>
         </div>
       </header>
       {(error ?? state.baseError) && (
-        <p className="banner" role="alert">{error ?? `${state.baseError} Usamos la automática.`}</p>
+        <p className="banner" role="alert">{error ?? `${state.baseError} Using the automatic one.`}</p>
       )}
-      <div className="panel" role="tabpanel" aria-label="Archivos" hidden={tab !== "files"}>
+      <div className="panel" role="tabpanel" aria-label="Files" hidden={tab !== "files"}>
         {state.files.length === 0 ? (
           <div className="blank">
-            <h2>No hay cambios</h2>
-            <p>Esta rama está igual que {state.base.ref ?? "el repo vacío"}. Cuando edites o commitees algo, aparece acá.</p>
+            <h2>No changes</h2>
+            <p>This branch is the same as {state.base.ref ?? "the empty repo"}. When you edit or commit something, it shows up here.</p>
           </div>
         ) : (
           <div className="files-pane">
             <FileList files={state.files} viewed={state.viewed} active={active} onPick={(path) => list.current?.jumpTo(path)} />
             <Resizer
-              label="Ancho de archivos"
+              label="Files width"
               width={prefs.filesWidth}
               initial={DEFAULT_PREFS.filesWidth}
               onResize={(filesWidth) => onPrefs({ filesWidth }, false)}

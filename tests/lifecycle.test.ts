@@ -65,7 +65,7 @@ test("ignores a stale server.json and never kills its pid", async () => {
   const bystander = spawn("sleep", ["30"]);
   await mkdir(join(dir, "home"), { recursive: true });
   await writeFile(join(dir, "home/server.json"), JSON.stringify({ port: 1, pid: bystander.pid }));
-  expect((await cli.run(["stop"])).out).toContain("No estaba");
+  expect((await cli.run(["stop"])).out).toContain("not open");
   await writeFile(join(dir, "home/server.json"), JSON.stringify({ port: 1, pid: bystander.pid }));
   expect(await get(urlIn((await cli.run(["--no-open"])).out), "/api/health")).toHaveProperty("version");
   expect(bystander.exitCode ?? bystander.signalCode).toBeNull();
@@ -84,9 +84,9 @@ test("restarts after the app was updated", async () => {
 
 test("stop shuts the server down", async () => {
   const url = urlIn((await cli.run(["--no-open"])).out);
-  expect((await cli.run(["stop"])).out).toContain("apagada");
+  expect((await cli.run(["stop"])).out).toContain("stopped");
   await expect(fetch(url)).rejects.toThrow();
-  expect((await cli.run(["stop"])).out).toContain("No estaba");
+  expect((await cli.run(["stop"])).out).toContain("not open");
 });
 
 test("opens the browser, and survives not having one", async () => {

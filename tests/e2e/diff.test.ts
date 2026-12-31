@@ -42,17 +42,17 @@ test("shows projects, worktrees and every changed file with colors", async () =>
   await repo.write("a.ts", text(numbered(80).with(39, 'const changed = "x";')));
   await repo.write("b.ts", "export const b = 1;\n");
   const { page, requests } = await browser.open(repo.dir);
-  const nav = page.getByRole("navigation", { name: "Proyectos" });
+  const nav = page.getByRole("navigation", { name: "Projects" });
   await nav.getByText("feat/login").waitFor();
-  expect(await nav.getByRole("button", { name: /^main/ }).innerText()).toContain("2 archivos");
-  await file(page, "a.ts").getByText("changed").waitFor();
+  expect(await nav.getByRole("button", { name: /^main/ }).innerText()).toContain("2 files");
+  await file(page, "a.ts").getByText("changed", { exact: true }).waitFor();
   await file(page, "b.ts").getByText("export").waitFor();
   expect(await file(page, "a.ts").locator("tr[data-type=del]").innerText()).toContain('const line40 = "40";');
   expect(await file(page, "a.ts").locator("tr[data-type=add]").innerText()).toContain('const changed = "x";');
   const colors = await file(page, "b.ts").locator("tr[data-type=add] span").evaluateAll((els) => els.map((e) => getComputedStyle(e).color));
   expect(new Set(colors).size).toBeGreaterThan(1);
   await nav.getByText("feat/login").click();
-  await waitText(page, "No hay cambios");
+  await waitText(page, "No changes");
   expect(requests.every((u) => u.startsWith("http://127.0.0.1:"))).toBe(true);
   expect(page.url()).not.toContain("token");
 });
@@ -61,15 +61,15 @@ test("split view, context and full file", async () => {
   await repo.write("a.ts", text(numbered(80).with(39, "const changed = 1;")));
   const { page } = await browser.open(repo.dir);
   const a = file(page, "a.ts");
-  await a.getByText("changed").waitFor();
+  await a.getByText("changed", { exact: true }).waitFor();
   expect(await a.getByText('"30"').count()).toBe(0);
-  await a.getByRole("button", { name: "Mostrar 20 líneas hacia arriba" }).first().click();
+  await a.getByRole("button", { name: "Show 20 lines up" }).first().click();
   await a.getByText('"30"').waitFor();
   expect(await a.getByText('"5"').count()).toBe(0);
-  await a.getByRole("button", { name: "Archivo completo" }).click();
+  await a.getByRole("button", { name: "Full file" }).click();
   await a.getByText('"5"').waitFor();
   await a.getByText('"80"').waitFor();
-  await page.getByRole("button", { name: "Lado a lado" }).click();
+  await page.getByRole("button", { name: "Side by side" }).click();
   await a.locator("table[data-view=split]").waitFor();
   await page.reload();
   await file(page, "a.ts").locator("table[data-view=split]").waitFor();
@@ -80,11 +80,11 @@ test("collapses files, and starts with huge ones collapsed", async () => {
   await repo.write("huge.ts", text(numbered(1501)));
   const { page } = await browser.open(repo.dir);
   await file(page, "b.ts").getByText("small").waitFor();
-  await file(page, "b.ts").getByRole("button", { name: "Colapsar b.ts" }).click();
+  await file(page, "b.ts").getByRole("button", { name: "Collapse b.ts" }).click();
   expect(await file(page, "b.ts").getByText("small").count()).toBe(0);
   const huge = file(page, "huge.ts");
   expect(await huge.locator("tr").count()).toBe(0);
-  await huge.getByRole("button", { name: "Mostrar diff" }).click();
+  await huge.getByRole("button", { name: "Show diff" }).click();
   await huge.getByText('"1501"').waitFor();
 });
 
@@ -95,7 +95,7 @@ test("loads only nearby files and jumps to the last one", async () => {
   await page.waitForTimeout(500);
   const loaded = () => requests.filter((u) => u.includes("/file?")).length;
   expect(loaded()).toBeLessThanOrEqual(20);
-  const list = page.getByRole("navigation", { name: "Archivos cambiados" });
+  const list = page.getByRole("navigation", { name: "Changed files" });
   await list.getByRole("button", { name: /199\.ts/ }).click();
   await file(page, "f/199.ts").getByText("line5").waitFor();
   await page.waitForTimeout(300);
@@ -117,22 +117,22 @@ test("adds a project with the folder picker of the system", async () => {
   const other = await makeRepo();
   await other.commit("x");
   const { page } = await browser.open(repo.dir);
-  const add = page.getByRole("button", { name: "Agregar proyecto" });
-  const headings = page.getByRole("navigation", { name: "Proyectos" }).getByRole("heading");
+  const add = page.getByRole("button", { name: "Add project" });
+  const headings = page.getByRole("navigation", { name: "Projects" }).getByRole("heading");
   let answer: object = { status: "cancelled" };
   await page.route("**/pick-folder", (r) => r.fulfill({ json: answer }));
   await add.click();
   await expect.poll(() => add.isEnabled()).toBe(true);
   expect(await headings.count()).toBe(1);
-  expect(await page.getByLabel("Carpeta del repo").count()).toBe(0);
+  expect(await page.getByLabel("Repo folder").count()).toBe(0);
   answer = { status: "picked", path: tmp };
   await add.click();
-  await waitText(page, "no es un repo de git");
-  await page.getByRole("button", { name: "Elegir carpeta" }).waitFor();
+  await waitText(page, "is not a git repo");
+  await page.getByRole("button", { name: "Choose folder" }).waitFor();
   answer = { status: "picked", path: other.dir };
-  await page.getByRole("button", { name: "Elegir carpeta" }).click();
+  await page.getByRole("button", { name: "Choose folder" }).click();
   await expect.poll(() => headings.count()).toBe(2);
-  expect(await page.getByLabel("Carpeta del repo").count()).toBe(0);
+  expect(await page.getByLabel("Repo folder").count()).toBe(0);
   await other.cleanup();
 });
 
@@ -141,14 +141,14 @@ test("adds a project by path when there is no picker, and explains mistakes", as
   await runGit(other.dir, "commit", "-q", "--allow-empty", "-m", "x");
   const { page } = await browser.open(null);
   await page.route("**/pick-folder", (r) => r.fulfill({ json: { status: "unavailable" } }));
-  await page.getByRole("button", { name: "Agregar proyecto" }).click();
-  const input = page.getByLabel("Carpeta del repo");
+  await page.getByRole("button", { name: "Add project" }).click();
+  const input = page.getByLabel("Repo folder");
   await input.fill("/nope");
   await input.press("Enter");
-  await waitText(page, "No existe la carpeta /nope");
+  await waitText(page, "The folder /nope does not exist");
   await input.fill(other.dir);
   await input.press("Enter");
-  await expect.poll(() => page.getByRole("navigation", { name: "Proyectos" }).getByRole("heading").count()).toBe(2);
+  await expect.poll(() => page.getByRole("navigation", { name: "Projects" }).getByRole("heading").count()).toBe(2);
   await other.cleanup();
 });
 
@@ -157,8 +157,8 @@ test("changing the base updates the files", async () => {
   await repo.write("later.ts", "1\n");
   await repo.commit("later");
   const { page } = await browser.open(repo.dir);
-  await waitText(page, "No hay cambios");
-  await page.getByLabel("Comparar contra").selectOption("old");
+  await waitText(page, "No changes");
+  await page.getByLabel("Compare against").selectOption("old");
   await file(page, "later.ts").waitFor();
 });
 
@@ -175,7 +175,7 @@ test("follows changes on disk without moving the file being read", async () => {
   await repo.write("m.ts", text(numbered(60)));
   await repo.write("z.ts", text(numbered(60)));
   const { page } = await browser.open(repo.dir);
-  await page.getByRole("navigation", { name: "Archivos cambiados" }).getByRole("button", { name: /m\.ts/ }).click();
+  await page.getByRole("navigation", { name: "Changed files" }).getByRole("button", { name: /m\.ts/ }).click();
   await file(page, "m.ts").getByText("line60").waitFor();
   await page.waitForTimeout(300);
   const before = await topOf(page, "m.ts");
@@ -184,7 +184,7 @@ test("follows changes on disk without moving the file being read", async () => {
   expect(Math.abs((await topOf(page, "m.ts")) - before)).toBeLessThan(2);
   await repo.git("checkout", "a.ts");
   await expect.poll(() => file(page, "a.ts").count(), { timeout: 5_000 }).toBe(0);
-  expect(await page.getByRole("navigation", { name: "Archivos cambiados" }).getByText("a.ts").count()).toBe(0);
+  expect(await page.getByRole("navigation", { name: "Changed files" }).getByText("a.ts").count()).toBe(0);
   expect(Math.abs((await topOf(page, "m.ts")) - before)).toBeLessThan(60);
 });
 
@@ -193,27 +193,27 @@ test("without the token it explains how to open the app", async () => {
   await page.evaluate(() => localStorage.clear());
   await page.goto("about:blank");
   await page.goto(server.url);
-  await waitText(page, "Abrí la app con el comando");
+  await waitText(page, "Open the app with the");
 });
 
 test("marks files as read, and unmarks them when they change", async () => {
   await repo.write("a.ts", text(numbered(80).with(39, "const changed = 1;")));
   await repo.write("b.ts", "const b = 1;\n");
   const { page } = await browser.open(repo.dir);
-  const list = page.getByRole("navigation", { name: "Archivos cambiados" });
-  await file(page, "a.ts").getByText("changed").waitFor();
-  await file(page, "a.ts").getByRole("checkbox", { name: "Leído" }).check();
+  const list = page.getByRole("navigation", { name: "Changed files" });
+  await file(page, "a.ts").getByText("changed", { exact: true }).waitFor();
+  await file(page, "a.ts").getByRole("checkbox", { name: "Read" }).check();
   await expect.poll(() => file(page, "a.ts").locator("tr").count()).toBe(0);
-  await list.getByText("1 de 2 leídos").waitFor();
+  await list.getByText("1 of 2 read").waitFor();
   await page.reload();
-  await list.getByText("1 de 2 leídos").waitFor();
+  await list.getByText("1 of 2 read").waitFor();
   expect(await file(page, "a.ts").getByRole("checkbox").isChecked()).toBe(true);
-  await file(page, "a.ts").getByRole("button", { name: "Expandir a.ts" }).click();
-  await file(page, "a.ts").getByText("changed").waitFor();
-  await file(page, "a.ts").getByRole("button", { name: "Colapsar a.ts" }).click();
+  await file(page, "a.ts").getByRole("button", { name: "Expand a.ts" }).click();
+  await file(page, "a.ts").getByText("changed", { exact: true }).waitFor();
+  await file(page, "a.ts").getByRole("button", { name: "Collapse a.ts" }).click();
   await repo.write("a.ts", text(numbered(80).with(39, "const changed = 2;")));
-  await file(page, "a.ts").getByText("Cambió desde que lo leíste").waitFor();
-  await file(page, "a.ts").getByText("changed").waitFor();
+  await file(page, "a.ts").getByText("Changed since you read it").waitFor();
+  await file(page, "a.ts").getByText("changed", { exact: true }).waitFor();
   expect(await file(page, "a.ts").getByRole("checkbox").isChecked()).toBe(false);
 });
 
@@ -229,19 +229,19 @@ test("panels can be resized and keep their size", async () => {
     await page.mouse.move(box.x + box.width / 2 + by, 300, { steps: 4 });
     await page.mouse.up();
   };
-  const before = [await width("Proyectos"), await width("Archivos cambiados")];
-  await drag("Ancho de proyectos", 80);
-  await drag("Ancho de archivos", -60);
-  expect([await width("Proyectos"), await width("Archivos cambiados")]).toEqual([before[0]! + 80, before[1]! - 60]);
+  const before = [await width("Projects"), await width("Changed files")];
+  await drag("Projects width", 80);
+  await drag("Files width", -60);
+  expect([await width("Projects"), await width("Changed files")]).toEqual([before[0]! + 80, before[1]! - 60]);
   await page.waitForTimeout(300);
   await page.reload();
   await file(page, "b.ts").waitFor();
-  await expect.poll(() => width("Proyectos")).toBe(before[0]! + 80);
-  expect(await width("Archivos cambiados")).toBe(before[1]! - 60);
-  await drag("Ancho de proyectos", -900);
-  expect(await width("Proyectos")).toBeGreaterThanOrEqual(150);
-  await page.getByRole("separator", { name: "Ancho de proyectos" }).dblclick();
-  expect(await width("Proyectos")).toBe(before[0]);
+  await expect.poll(() => width("Projects")).toBe(before[0]! + 80);
+  expect(await width("Changed files")).toBe(before[1]! - 60);
+  await drag("Projects width", -900);
+  expect(await width("Projects")).toBeGreaterThanOrEqual(150);
+  await page.getByRole("separator", { name: "Projects width" }).dblclick();
+  expect(await width("Projects")).toBe(before[0]);
 });
 
 test("opens a branch and creates worktrees from the project", async () => {
@@ -250,32 +250,32 @@ test("opens a branch and creates worktrees from the project", async () => {
   await repo.commit("solo");
   await repo.git("switch", "-q", "main");
   const { page } = await browser.open(repo.dir);
-  const nav = page.getByRole("navigation", { name: "Proyectos" });
+  const nav = page.getByRole("navigation", { name: "Projects" });
   const dialog = page.getByRole("dialog");
-  const add = nav.getByRole("button", { name: "Agregar rama o worktree a repo" });
+  const add = nav.getByRole("button", { name: "Add branch or worktree to repo" });
   await add.click();
-  await dialog.getByLabel("Rama").fill("solo");
-  await dialog.getByRole("button", { name: "Ver feat/solo" }).click();
+  await dialog.getByLabel("Branch").fill("solo");
+  await dialog.getByRole("button", { name: "View feat/solo" }).click();
   await file(page, "solo.ts").getByText("solo").waitFor();
   await nav.getByRole("button", { name: /^feat\/solo/ }).waitFor();
-  await waitText(page, "sin worktree");
+  await waitText(page, "no worktree");
 
   await add.click();
-  await dialog.getByLabel("Rama").fill("nueva/cosa");
-  await dialog.getByRole("button", { name: "Crear la rama nueva/cosa" }).click();
-  const folder = dialog.getByLabel("Carpeta");
+  await dialog.getByLabel("Branch").fill("nueva/cosa");
+  await dialog.getByRole("button", { name: "Create branch nueva/cosa" }).click();
+  const folder = dialog.getByLabel("Folder");
   expect(await folder.inputValue()).toBe(join(repo.dir, "../repo-nueva-cosa"));
   await folder.fill("relativa");
-  await dialog.getByRole("button", { name: "Crear worktree" }).click();
+  await dialog.getByRole("button", { name: "Create worktree" }).click();
   await dialog.getByRole("alert").waitFor();
   await folder.fill(join(repo.dir, "../repo-nueva-cosa"));
-  await dialog.getByRole("button", { name: "Crear worktree" }).click();
+  await dialog.getByRole("button", { name: "Create worktree" }).click();
   await page.getByRole("heading", { name: "nueva/cosa" }).waitFor();
   expect(await repo.git("worktree", "list")).toContain("repo-nueva-cosa");
 
   await add.click();
-  await dialog.getByRole("button", { name: "Crear worktree para feat/solo" }).click();
-  await dialog.getByRole("button", { name: "Crear worktree", exact: true }).click();
+  await dialog.getByRole("button", { name: "Create worktree for feat/solo" }).click();
+  await dialog.getByRole("button", { name: "Create worktree", exact: true }).click();
   await page.getByRole("heading", { name: "feat/solo" }).waitFor();
   await expect.poll(() => nav.getByRole("button", { name: /^feat\/solo/ }).count()).toBe(1);
 });
@@ -284,17 +284,60 @@ test("follows a branch when a worktree for it is created elsewhere, and can be t
   await repo.git("branch", "feat");
   await repo.git("branch", "otra");
   const { page } = await browser.open(repo.dir);
-  const nav = page.getByRole("navigation", { name: "Proyectos" });
+  const nav = page.getByRole("navigation", { name: "Projects" });
   for (const name of ["otra", "feat"]) {
-    await nav.getByRole("button", { name: "Agregar rama o worktree a repo" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: `Ver ${name}` }).click();
+    await nav.getByRole("button", { name: "Add branch or worktree to repo" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: `View ${name}` }).click();
     await page.getByRole("heading", { name, exact: true }).waitFor();
   }
   await repo.git("worktree", "add", "-q", "../w-feat", "feat");
   await repo.write("../w-feat/nuevo.ts", "const nuevo = 1;\n");
   await file(page, "nuevo.ts").waitFor();
   await expect.poll(() => nav.getByRole("button", { name: /^feat/ }).getAttribute("aria-current"), { timeout: 8_000 }).toBe("true");
-  await nav.getByRole("button", { name: "Quitar otra de la lista" }).click();
+  await nav.getByRole("button", { name: "Remove otra from the list" }).click();
   await expect.poll(() => nav.getByRole("button", { name: /^otra/ }).count()).toBe(0);
   expect(await repo.git("branch", "--list", "otra")).toContain("otra");
+});
+
+test("filters projects, branches and worktrees by name", async () => {
+  await repo.git("worktree", "add", "-q", "-b", "feat/login", "../w-login");
+  await repo.git("worktree", "add", "-q", "-b", "fix/timeout", "../w-timeout");
+  const { page } = await browser.open(repo.dir);
+  const nav = page.getByRole("navigation", { name: "Projects" });
+  const search = nav.getByRole("searchbox", { name: "Search projects and branches" });
+  const shown = async () => (await nav.locator(".worktree .branch").allInnerTexts()).sort();
+  await expect.poll(shown).toEqual(["feat/login", "fix/timeout", "main"]);
+  await search.fill("LOGIN feat");
+  expect(await shown()).toEqual(["feat/login"]);
+  await search.fill("w-time"); // the folder of the worktree
+  expect(await shown()).toEqual(["fix/timeout"]);
+  await search.fill("rep"); // the name of the project shows all of it
+  expect(await shown()).toEqual(["feat/login", "fix/timeout", "main"]);
+  await search.fill("nothing like this");
+  await nav.getByText("Nothing matches").waitFor();
+  await page.getByRole("heading", { name: "main" }).waitFor(); // what was open stays open
+  await search.press("Escape");
+  expect(await shown()).toHaveLength(3);
+});
+
+test("filters the file list by name or path, and Enter goes to the first match", async () => {
+  await repo.write("src/api/users.ts", text(numbered(60)));
+  await repo.write("src/ui/users.tsx", text(numbered(60)));
+  await repo.write("src/ui/zeta.ts", text(numbered(60)));
+  const { page } = await browser.open(repo.dir);
+  const list = page.getByRole("navigation", { name: "Changed files" });
+  const search = list.getByRole("searchbox", { name: "Search files" });
+  const shown = () => list.locator("button[title]").evaluateAll((all) => all.map((b) => b.getAttribute("title")));
+  await expect.poll(shown).toHaveLength(3);
+  await search.fill("Users");
+  expect(await shown()).toEqual(["src/api/users.ts", "src/ui/users.tsx"]);
+  await search.fill("ui zeta");
+  expect(await shown()).toEqual(["src/ui/zeta.ts"]);
+  expect(await page.locator("section.file").count()).toBe(3); // the diff still has every file
+  await search.press("Enter");
+  await expect.poll(() => list.locator("[aria-current=true]").getAttribute("title")).toBe("src/ui/zeta.ts");
+  await search.fill("nope");
+  await list.getByText("No file matches").waitFor();
+  await search.press("Escape");
+  expect(await shown()).toHaveLength(3);
 });

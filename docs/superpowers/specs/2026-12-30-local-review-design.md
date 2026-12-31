@@ -61,6 +61,10 @@ sincronizar entre máquinas.
 - Un archivo marcado como leído se colapsa. La marca guarda la huella de lo que
   estaba en pantalla: si cambia cualquiera de los dos lados, se desmarca.
 
+- La app, la CLI y las instrucciones para el LLM están en inglés.
+- El panel izquierdo filtra proyectos, ramas y worktrees; la lista de archivos
+  filtra por nombre o ruta sin sacar archivos del diff.
+
 ### Qué se compara
 
 - Del lado nuevo: el working tree, incluidos cambios sin commitear y archivos

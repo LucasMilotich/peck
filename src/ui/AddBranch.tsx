@@ -60,60 +60,60 @@ export function AddBranch({ project, onClose, onOpen }: Props) {
   const isNew = list && text && !list.branches.some((b) => b.name === text);
 
   return (
-    <dialog ref={dialog} className="dialog" aria-label={`Agregar a ${project.name}`} onClose={onClose}>
+    <dialog ref={dialog} className="dialog" aria-label={`Add to ${project.name}`} onClose={onClose}>
       <header>
-        <h2>Agregar a {project.name}</h2>
-        <button className="quiet" aria-label="Cerrar" onClick={onClose}>×</button>
+        <h2>Add to {project.name}</h2>
+        <button className="quiet" aria-label="Close" onClick={onClose}>×</button>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       {creating ? (
         <form onSubmit={create}>
           <p>
-            Worktree para {creating.from === null ? "la rama" : "la rama nueva"} <code>{creating.branch}</code>
+            Worktree for {creating.from === null ? "the branch" : "the new branch"} <code>{creating.branch}</code>
           </p>
           {creating.from !== null && (
             <label>
-              Sale de
+              Starts from
               <select value={creating.from} onChange={(e) => setCreating({ ...creating, from: e.target.value })}>
                 {list!.branches.map((b) => <option key={b.name}>{b.name}</option>)}
               </select>
             </label>
           )}
           <label>
-            Carpeta
+            Folder
             <input autoFocus value={path} spellCheck={false} onChange={(e) => setPath(e.target.value)} />
           </label>
           <div className="actions">
-            <button className="primary" disabled={busy || !path.trim()}>{busy ? "Creando…" : "Crear worktree"}</button>
-            <button type="button" disabled={busy} onClick={() => { setCreating(null); setError(null); }}>Volver</button>
+            <button className="primary" disabled={busy || !path.trim()}>{busy ? "Creating…" : "Create worktree"}</button>
+            <button type="button" disabled={busy} onClick={() => { setCreating(null); setError(null); }}>Back</button>
           </div>
         </form>
       ) : (
         <>
           <label>
-            Rama
-            <input autoFocus value={search} placeholder="Buscá una rama o escribí una nueva" spellCheck={false} onChange={(e) => setSearch(e.target.value)} />
+            Branch
+            <input autoFocus value={search} placeholder="Search for a branch or type a new one" spellCheck={false} onChange={(e) => setSearch(e.target.value)} />
           </label>
           {isNew && list.branches.length > 0 && (
             <button className="new-branch" onClick={() => startCreating(text, list.main ?? list.branches[0]!.name, false)}>
-              Crear la rama <strong>{text}</strong>
+              Create branch <strong>{text}</strong>
             </button>
           )}
           <ul>
             {matches.slice(0, MAX_SHOWN).map((b) => (
               <li key={b.name}>
                 <span className="branch" title={b.name}>{b.name}</span>
-                {b.checkedOut && <span className="tag">Con worktree</span>}
-                <button disabled={busy} aria-label={`Ver ${b.name}`} onClick={() => void open(() => call("POST", `${url}/branches`, { name: b.name }))}>Ver</button>
+                {b.checkedOut && <span className="tag">Has worktree</span>}
+                <button disabled={busy} aria-label={`View ${b.name}`} onClick={() => void open(() => call("POST", `${url}/branches`, { name: b.name }))}>View</button>
                 {!b.checkedOut && (
-                  <button disabled={busy} aria-label={`Crear worktree para ${b.name}`} onClick={() => startCreating(b.name, null, b.remote)}>Crear worktree</button>
+                  <button disabled={busy} aria-label={`Create worktree for ${b.name}`} onClick={() => startCreating(b.name, null, b.remote)}>Create worktree</button>
                 )}
               </li>
             ))}
           </ul>
-          {list && matches.length === 0 && <p className="note">Ninguna rama coincide.</p>}
-          {matches.length > MAX_SHOWN && <p className="note">Hay {matches.length - MAX_SHOWN} más. Escribí parte del nombre para encontrarlas.</p>}
-          <p className="note">"Ver" muestra los commits de la rama sin tocar tus carpetas.</p>
+          {list && matches.length === 0 && <p className="note">No branch matches.</p>}
+          {matches.length > MAX_SHOWN && <p className="note">{matches.length - MAX_SHOWN} more. Type part of the name to find them.</p>}
+          <p className="note">"View" shows the commits of the branch without touching your folders.</p>
         </>
       )}
     </dialog>

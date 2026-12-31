@@ -32,7 +32,7 @@ export function Resizer({ label, width, initial, onResize, onDone }: Props) {
       aria-valuemin={MIN}
       aria-valuemax={MAX}
       tabIndex={0}
-      title="Arrastrá para cambiar el ancho. Doble clic lo restablece."
+      title="Drag to change the width. Double click resets it."
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();

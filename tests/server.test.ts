@@ -79,7 +79,7 @@ test("lists projects with counts, isolating broken worktrees", async () => {
       available: true,
       worktrees: [
         { branch: "main", files: 1, openComments: 0, unread: 0, error: null },
-        { branch: "gone", files: 0, error: expect.stringContaining("ya no existe") },
+        { branch: "gone", files: 0, error: expect.stringContaining("no longer exists") },
       ],
     },
   ]);
@@ -92,7 +92,7 @@ test("adds and removes projects", async () => {
   expect((await server.call("GET", "/api/projects")).body).toHaveLength(2);
   await server.call("DELETE", `/api/projects/${added.body.id}`);
   expect((await server.call("GET", "/api/projects")).body).toHaveLength(1);
-  expect(await server.call("POST", "/api/projects", { path: "/nope" })).toMatchObject({ status: 400, body: { error: expect.stringContaining("No existe") } });
+  expect(await server.call("POST", "/api/projects", { path: "/nope" })).toMatchObject({ status: 400, body: { error: expect.stringContaining("does not exist") } });
   await other.cleanup();
 });
 
@@ -246,7 +246,7 @@ test("a pinned branch that was deleted is shown as gone, and an unknown one is r
   const project = await projectId();
   await server.call("POST", `/api/projects/${project}/branches`, { name: "feat" });
   await repo.git("branch", "-D", "feat");
-  expect((await server.call("GET", "/api/projects")).body[0].worktrees[1]).toMatchObject({ branch: "feat", error: expect.stringContaining("ya no existe") });
+  expect((await server.call("GET", "/api/projects")).body[0].worktrees[1]).toMatchObject({ branch: "feat", error: expect.stringContaining("no longer exists") });
   expect((await server.call("POST", `/api/projects/${project}/branches`, { name: "nope" })).status).toBe(400);
 });
 

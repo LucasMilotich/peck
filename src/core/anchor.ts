@@ -15,7 +15,7 @@ const CONTEXT = 3;
 
 export function makeAnchor(path: string, side: Side, start: number, end: number, lines: string[]): Anchor {
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > lines.length)
-    throw new Error(`Líneas inválidas: ${start}-${end} (el archivo tiene ${lines.length}).`);
+    throw new Error(`Invalid lines: ${start}-${end} (the file has ${lines.length}).`);
   return {
     path,
     side,

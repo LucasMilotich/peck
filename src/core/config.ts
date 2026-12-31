@@ -36,10 +36,10 @@ export const expandHome = (path: string) => path.trim().replace(/^~(?=\/|$)/, ho
 
 export async function addProject(input: string): Promise<Repo> {
   const path = expandHome(input);
-  if (!isAbsolute(path)) throw new Error("Escribí la ruta completa de la carpeta, por ejemplo ~/code/mi-api.");
-  if (!(await isDirectory(path))) throw new Error(`No existe la carpeta ${path}.`);
+  if (!isAbsolute(path)) throw new Error("Enter the full path of the folder, for example ~/code/my-api.");
+  if (!(await isDirectory(path))) throw new Error(`The folder ${path} does not exist.`);
   const repo = await findRepo(path).catch((e) => {
-    throw e instanceof GitError && /not a git repository/.test(e.stderr) ? new Error(`${path} no es un repo de git.`) : e;
+    throw e instanceof GitError && /not a git repository/.test(e.stderr) ? new Error(`${path} is not a git repo.`) : e;
   });
   await updateJson(configFile(), DEFAULTS, (c) =>
     c.projects.some((p) => p.commonDir === repo.commonDir)

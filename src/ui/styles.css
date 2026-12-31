@@ -110,7 +110,10 @@ body > #root > .blank { height: 100vh; }
 .files-pane { height: 100%; display: grid; grid-template-columns: var(--files) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }
 .files-pane > .file-list { grid-area: 1 / 1; }
 .files-pane > .diff-list { grid-area: 1 / 2; }
-.file-list { overflow-y: auto; border-right: 1px solid var(--line); padding: 8px; }
+.file-list { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
+.file-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
+.search { margin: 8px 8px 0; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); }
+.no-match { padding: 4px 8px; }
 .summary { padding: 4px 8px 8px; color: var(--dim); }
 .file-list button { display: flex; gap: 8px; width: 100%; text-align: left; background: none; border: 0; padding: 4px 8px; }
 .file-list .name { min-width: 0; overflow-wrap: anywhere; }

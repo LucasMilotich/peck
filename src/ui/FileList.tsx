@@ -1,12 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangedFile, FileStatus } from "../core/diff";
+import { matches, Search } from "./Search";
 import { plural } from "./Sidebar";
 
 const LETTER: Record<FileStatus, [string, string]> = {
-  added: ["A", "Nuevo"],
-  modified: ["M", "Modificado"],
-  deleted: ["D", "Borrado"],
-  renamed: ["R", "Renombrado"],
+  added: ["A", "New"],
+  modified: ["M", "Modified"],
+  deleted: ["D", "Deleted"],
+  renamed: ["R", "Renamed"],
 };
 
 interface Props {
@@ -24,14 +25,19 @@ export function FileList({ files, viewed, active, onPick }: Props) {
   const total = files.reduce((sum, f) => ({ add: sum.add + f.additions, del: sum.del + f.deletions }), { add: 0, del: 0 });
 
   const read = new Set(viewed);
+  const [search, setSearch] = useState("");
+  const shown = files.filter((f) => matches(search, `${f.path} ${f.oldPath ?? ""}`));
 
   return (
-    <nav className="file-list" aria-label="Archivos cambiados">
+    <nav className="file-list" aria-label="Changed files">
+      <Search label="Search files" value={search} onChange={setSearch} onEnter={() => shown[0] && onPick(shown[0].path)} />
+      <div className="file-scroll">
       <p className="summary">
-        {plural(files.length, "archivo", "archivos")} <Stats add={total.add} del={total.del} />
-        <span className="progress">{viewed.length} de {files.length} leídos</span>
+        {plural(files.length, "file", "files")} <Stats add={total.add} del={total.del} />
+        <span className="progress">{viewed.length} of {files.length} read</span>
       </p>
-      {files.map((f) => {
+      {shown.length === 0 && <p className="note no-match">No file matches.</p>}
+      {shown.map((f) => {
         const slash = f.path.lastIndexOf("/") + 1;
         const [letter, label] = LETTER[f.status];
         return (
@@ -41,10 +47,11 @@ export function FileList({ files, viewed, active, onPick }: Props) {
               {f.path.slice(slash)}
               {slash > 0 && <span className="dir">{f.path.slice(0, slash - 1)}</span>}
             </span>
-            {read.has(f.path) && <span className="check" role="img" aria-label="Leído">✓</span>}
+            {read.has(f.path) && <span className="check" role="img" aria-label="Read">✓</span>}
           </button>
         );
       })}
+      </div>
     </nav>
   );
 }

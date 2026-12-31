@@ -76,7 +76,7 @@ export async function resolveBase(wt: Worktree, chosen: string | null): Promise<
 
   if (chosen !== null) {
     const base = await against(chosen, "chosen");
-    if (!base) throw new Error(`No existe la base "${chosen}" en este repo.`);
+    if (!base) throw new Error(`The base "${chosen}" does not exist in this repo.`);
     return base;
   }
   if (wt.head) {
@@ -246,7 +246,7 @@ const isBinary = (content: Buffer) => content.subarray(0, 8000).includes(0);
 /** `files` avoids listing the whole diff again when the caller already has it. */
 export async function readFile(wt: Worktree, base: Base, path: string, files?: ChangedFile[]): Promise<FileContent> {
   const file = (files ?? (await listFiles(wt, base))).find((f) => f.path === path);
-  if (!file) throw new Error(`"${path}" no tiene cambios en esta review.`);
+  if (!file) throw new Error(`"${path}" has no changes in this review.`);
   const omit = (omitted: FileContent["omitted"]): FileContent => ({ file, hunks: [], oldText: null, newText: null, omitted });
 
   if (file.kind === "submodule") return omit("submodule");
@@ -290,7 +290,7 @@ export async function readWorktreeFile(wt: Worktree, path: string): Promise<Buff
   try {
     const root = await realpath(wt.path);
     const parent = await realpath(dirname(full));
-    if (parent !== root && !parent.startsWith(root + sep)) throw new Error(`"${path}" está fuera del worktree.`);
+    if (parent !== root && !parent.startsWith(root + sep)) throw new Error(`"${path}" is outside the worktree.`);
     const info = await lstat(full);
     if (info.isSymbolicLink()) return Buffer.from(await readlink(full));
     if (!info.isFile()) return null;

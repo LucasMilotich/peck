@@ -58,7 +58,7 @@ function newMessage(author: Author, body: string): Message {
 }
 
 function checkedBody(body: string): string {
-  if (!body.trim()) throw new Error("El comentario está vacío.");
+  if (!body.trim()) throw new Error("The comment is empty.");
   return body.trimEnd();
 }
 
@@ -97,8 +97,8 @@ export class ReviewStore {
     const text = checkedBody(body);
     return this.change(commentId, (c) => {
       const message = c.messages.find((m) => m.id === messageId);
-      if (!message) throw new NotFoundError(`No existe el mensaje "${messageId}".`);
-      if (message.author !== "user") throw new Error("Solo podés editar tus propios mensajes.");
+      if (!message) throw new NotFoundError(`The message "${messageId}" does not exist.`);
+      if (message.author !== "user") throw new Error("You can only edit your own messages.");
       const edited = { ...message, body: text, editedAt: new Date().toISOString() };
       return { ...c, messages: c.messages.map((m) => (m === message ? edited : m)) };
     });
@@ -156,10 +156,10 @@ export class ReviewStore {
 }
 
 function findComment(review: Review, idOrPrefix: string): Comment {
-  if (idOrPrefix.length < 4) throw new Error("Usá al menos 4 caracteres del id del comentario.");
+  if (idOrPrefix.length < 4) throw new Error("Use at least 4 characters of the comment id.");
   const matches = review.comments.filter((c) => c.id.startsWith(idOrPrefix));
-  if (matches.length > 1) throw new Error(`Hay más de un comentario que empieza con "${idOrPrefix}". Usá el id completo.`);
-  if (!matches[0]) throw new NotFoundError(`No existe el comentario "${idOrPrefix}" en esta rama.`);
+  if (matches.length > 1) throw new Error(`More than one comment starts with "${idOrPrefix}". Use the full id.`);
+  if (!matches[0]) throw new NotFoundError(`There is no comment "${idOrPrefix}" on this branch.`);
   return matches[0];
 }
 

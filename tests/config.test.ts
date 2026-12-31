@@ -46,9 +46,9 @@ test("expands ~ and explains bad paths", async () => {
   expect((await addProject(" ~/repo ")).name).toBe("repo");
   expect(await addProject("~/link")).toEqual(await addProject("~/repo"));
   await mkdir(join(repo.dir, "../plain"));
-  await expect(addProject("~/plain")).rejects.toThrow(/no es un repo de git/);
-  await expect(addProject("~/nope")).rejects.toThrow(/No existe la carpeta/);
-  await expect(addProject("repo")).rejects.toThrow(/ruta completa/);
+  await expect(addProject("~/plain")).rejects.toThrow(/is not a git repo/);
+  await expect(addProject("~/nope")).rejects.toThrow(/does not exist/);
+  await expect(addProject("repo")).rejects.toThrow(/full path/);
 });
 
 test("preferences and token persist", async () => {

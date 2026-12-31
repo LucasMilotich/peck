@@ -27,7 +27,7 @@ export function createServer(opts: { token: string; uiDir: string; version: stri
     checkOrigin(req);
     const url = new URL(req.url ?? "/", "http://localhost");
     if (!url.pathname.startsWith("/api/")) return serveStatic(opts.uiDir, req, res);
-    if (!sameSecret(String(req.headers["x-review-token"] ?? ""), opts.token)) throw new HttpError(401, "Falta el token. Abrí la app con el comando review.");
+    if (!sameSecret(String(req.headers["x-review-token"] ?? ""), opts.token)) throw new HttpError(401, "The token is missing. Open the app with the review command.");
     const body = await readBody(req);
     const key = req.headers["x-review-key"];
     const result = await api(req.method ?? "GET", url, body, typeof key === "string" ? decode(key) : null);
@@ -60,16 +60,16 @@ function statusOf(e: unknown): number {
 function checkOrigin(req: IncomingMessage): void {
   const port = req.socket.localPort;
   const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
-  if (!hosts.includes(req.headers.host ?? "")) throw new HttpError(403, "Host no permitido.");
+  if (!hosts.includes(req.headers.host ?? "")) throw new HttpError(403, "Host not allowed.");
   const { origin } = req.headers;
-  if (origin !== undefined && !hosts.some((h) => origin === `http://${h}`)) throw new HttpError(403, "Origen no permitido.");
+  if (origin !== undefined && !hosts.some((h) => origin === `http://${h}`)) throw new HttpError(403, "Origin not allowed.");
 }
 
 function decode(value: string): string {
   try {
     return decodeURIComponent(value);
   } catch {
-    throw new HttpError(400, "Encabezado inválido.");
+    throw new HttpError(400, "Invalid header.");
   }
 }
 
@@ -85,12 +85,12 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
     size += chunk.length;
     if (size <= MAX_BODY) chunks.push(chunk); // keep draining so the client gets the answer
   }
-  if (size > MAX_BODY) throw new HttpError(413, "El texto es demasiado largo.");
+  if (size > MAX_BODY) throw new HttpError(413, "The text is too long.");
   if (size === 0) return null;
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
-    throw new HttpError(400, "JSON inválido.");
+    throw new HttpError(400, "Invalid JSON.");
   }
 }
 
@@ -101,6 +101,6 @@ async function serveStatic(uiDir: string, req: IncomingMessage, res: ServerRespo
     if (!file.startsWith(uiDir + sep)) throw new Error("outside");
     send(res, 200, MIME[extname(file)] ?? "application/octet-stream", await readFile(file));
   } catch {
-    throw new HttpError(404, "No encontrado.");
+    throw new HttpError(404, "Not found.");
   }
 }

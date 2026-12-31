@@ -43,7 +43,7 @@ test("prints open comments with their current line, code and thread", async () =
     out: `[${c.id}] src/api.ts:3-4
 >   const x = load()
 >   return x
-usuario: falta manejar el error
+user: falta manejar el error
   y loguearlo
 llm: listo, agregué el catch
 `,
@@ -58,14 +58,14 @@ test("marks outdated, old side and resolved comments", async () => {
   await s.setStatus(done.id, "resolved");
   await repo.write("src/api.ts", code.with(2, "  return x + 1").join("\n"));
   const { out } = await run(["comments"]);
-  expect(out).toContain("src/api.ts:2 (lado viejo)\n");
-  expect(out).toContain("src/api.ts:3 (desactualizado)\n");
-  expect(out).not.toContain("usuario: c");
-  expect((await run(["comments", "--all"])).out).toContain("src/api.ts:1 (resuelto)\n");
+  expect(out).toContain("src/api.ts:2 (old side)\n");
+  expect(out).toContain("src/api.ts:3 (outdated)\n");
+  expect(out).not.toContain("user: c");
+  expect((await run(["comments", "--all"])).out).toContain("src/api.ts:1 (resolved)\n");
 });
 
 test("says so when there are no open comments", async () => {
-  expect((await run(["comments"])).out).toBe("No hay comentarios abiertos.\n");
+  expect((await run(["comments"])).out).toBe("No open comments.\n");
 });
 
 test("prints json", async () => {
@@ -81,7 +81,7 @@ test("only sees the comments of the current worktree, from any subfolder", async
   const linked = join(repo.dir, "../linked");
   await repo.git("worktree", "add", "-q", "-b", "feat", linked);
   await (await store(linked)).addComment(makeAnchor("src/api.ts", "new", 1, 1, code), "on feat");
-  expect((await run(["comments"])).out).toBe("No hay comentarios abiertos.\n");
+  expect((await run(["comments"])).out).toBe("No open comments.\n");
   expect((await run(["comments"], { cwd: join(linked, "src") })).out).toContain("on feat");
 });
 
@@ -132,5 +132,5 @@ test("instructions teach the llm the commands and leave resolving to the user", 
   const { out } = await run(["instructions"]);
   expect(out).toContain("review comments");
   expect(out).toContain("review reply");
-  expect(out).toMatch(/no .*resuelt/i);
+  expect(out).toMatch(/not .*resolved/i);
 });

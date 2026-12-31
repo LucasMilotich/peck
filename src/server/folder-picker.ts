@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 
 export type PickedFolder = { status: "picked"; path: string } | { status: "cancelled" } | { status: "unavailable" };
 
-const TITLE = "Elegí la carpeta del repo";
+const TITLE = "Choose the repo folder";
 let current: Promise<PickedFolder> | null = null;
 
 /**

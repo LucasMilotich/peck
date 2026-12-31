@@ -49,6 +49,6 @@ test("gives up with a clear message when a live process holds the lock", async (
   await updateJson(file, { n: 0 }, (v) => v);
   await writeFile(`${file}.lock`, String(process.ppid));
   const started = Date.now();
-  await expect(updateJson(file, { n: 0 }, () => ({ n: 1 }))).rejects.toThrow(/en uso.*\.lock/s);
+  await expect(updateJson(file, { n: 0 }, () => ({ n: 1 }))).rejects.toThrow(/in use.*\.lock/s);
   expect(Date.now() - started).toBeGreaterThan(4500);
 });

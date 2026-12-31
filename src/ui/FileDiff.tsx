@@ -100,24 +100,24 @@ export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, vi
   return (
     <section className="file" ref={ref} data-path={file.path} aria-label={file.path}>
       <header>
-        <button className="quiet chevron" aria-expanded={!collapsed} aria-label={`${collapsed ? "Expandir" : "Colapsar"} ${file.path}`} onClick={toggle}>
+        <button className="quiet chevron" aria-expanded={!collapsed} aria-label={`${collapsed ? "Expand" : "Collapse"} ${file.path}`} onClick={toggle}>
           {collapsed ? "▸" : "▾"}
         </button>
         <h3>{file.oldPath && <><span className="old-path">{file.oldPath}</span> → </>}{file.path}</h3>
-        {open > 0 && <span className="tag">{plural(open, "comentario", "comentarios")}</span>}
-        {changedSinceViewed && !read && <span className="tag changed">Cambió desde que lo leíste</span>}
+        {open > 0 && <span className="tag">{plural(open, "comment", "comments")}</span>}
+        {changedSinceViewed && !read && <span className="tag changed">Changed since you read it</span>}
         <Stats add={file.additions} del={file.deletions} />
         {content && !content.omitted && !collapsed && !held && file.status !== "added" && file.status !== "deleted" && (
-          <button className="quiet" onClick={() => setFull(!full)}>{full ? "Solo cambios" : "Archivo completo"}</button>
+          <button className="quiet" onClick={() => setFull(!full)}>{full ? "Only changes" : "Full file"}</button>
         )}
         <label className="viewed">
           <input type="checkbox" checked={read} disabled={marking !== null} onChange={(e) => void mark(e.target.checked)} />
-          Leído
+          Read
         </label>
       </header>
       {collapsed ? null : held ? (
         <p className="message">
-          Son {changes} líneas cambiadas. <button onClick={() => setForced(true)}>Mostrar diff</button>
+          {changes} changed lines. <button onClick={() => setForced(true)}>Show diff</button>
         </p>
       ) : error && !content ? (
         <p className="message" role="alert">{error}</p>
@@ -126,7 +126,7 @@ export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, vi
       ) : content.omitted ? (
         <p className="message">{OMITTED[content.omitted]}</p>
       ) : content.hunks.length === 0 && changes > 0 ? (
-        <p className="message">Solo cambiaron los finales de línea.</p>
+        <p className="message">Only the line endings changed.</p>
       ) : (
         <Diff
           content={content}
@@ -143,9 +143,9 @@ export function FileDiff({ ref, wt, file, filesVersion, view, near, comments, vi
 }
 
 const OMITTED = {
-  binary: "Archivo binario: no se puede mostrar.",
-  large: "El archivo pesa más de 1 MB: no se muestra.",
-  submodule: "Es otro repo de git: su contenido no se muestra acá.",
+  binary: "Binary file: it cannot be shown.",
+  large: "The file is over 1 MB: it is not shown.",
+  submodule: "This is another git repo: its content is not shown here.",
 };
 
 function estimateHeight(file: ChangedFile): number {

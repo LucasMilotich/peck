@@ -101,7 +101,7 @@ export async function currentWorktree(cwd: string): Promise<{ repo: Repo; worktr
   const repo = await findRepo(cwd);
   const gitDir = await realpath(trimNewline((await git(cwd, ["rev-parse", "--absolute-git-dir"])).toString()));
   const worktree = (await listWorktrees(repo)).find((w) => w.gitDir === gitDir);
-  if (!worktree) throw new Error("Esta carpeta no es un worktree: el repo es bare.");
+  if (!worktree) throw new Error("This folder is not a worktree: the repo is bare.");
   return { repo, worktree };
 }
 
@@ -169,30 +169,30 @@ export async function suggestLocation(repo: Repo): Promise<{ folder: string; pre
 
 /** `from` is where a new branch starts, or null to use an existing one. */
 export async function createWorktree(repo: Repo, branch: string, from: string | null, path: string): Promise<Worktree> {
-  if (!isAbsolute(path)) throw new Error("Escribí la ruta completa de la carpeta.");
+  if (!isAbsolute(path)) throw new Error("Enter the full path of the folder.");
   let local = branch;
   let args: string[];
   if (from !== null) args = ["--no-track", "-b", branch, "--", path, from];
   else {
     const found = await branchHead(repo, branch);
-    if (!found) throw new Error(`No existe la rama "${branch}".`);
+    if (!found) throw new Error(`The branch "${branch}" does not exist.`);
     if (found.remote) {
       const remotes = (await gitText(repo.commonDir, ["remote"])).split("\n").filter(Boolean);
       const remote = remotes.filter((r) => branch.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0];
       local = remote ? branch.slice(remote.length + 1) : branch;
-      if (await branchHead(repo, local).then((b) => b && !b.remote)) throw new Error(`Ya tenés una rama local "${local}": elegí esa.`);
+      if (await branchHead(repo, local).then((b) => b && !b.remote)) throw new Error(`You already have a local branch "${local}": pick that one.`);
       args = ["--track", "-b", local, "--", path, branch];
     } else args = ["--", path, branch];
   }
-  if (from !== null && branch.startsWith("-")) throw new Error(`"${branch}" no sirve como nombre de rama.`);
+  if (from !== null && branch.startsWith("-")) throw new Error(`"${branch}" is not a valid branch name.`);
   try {
     await git(repo.commonDir, ["worktree", "add", ...args], { runsHooks: true });
   } catch (e) {
     if (!(e instanceof GitError)) throw e;
     const reason = e.stderr.split("\n").filter((line) => /^(fatal|error):/.test(line)).join(" ") || e.message;
-    throw new Error(`Git no pudo crear el worktree. ${reason}`);
+    throw new Error(`Git could not create the worktree. ${reason}`);
   }
   const created = (await listWorktrees(repo)).find((w) => w.branch === local);
-  if (!created) throw new Error("Git creó el worktree, pero no lo encontramos.");
+  if (!created) throw new Error("Git created the worktree, but we could not find it.");
   return created;
 }

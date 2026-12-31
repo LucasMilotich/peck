@@ -4,7 +4,7 @@ import type { LocatedComment, Message } from "../core/reviews";
 import { ApiError, call, messageOf } from "./api";
 import { editKey, replyKey, useDraftBody, useDraftFailed, useDrafts, useReview } from "./drafts";
 
-export const linesLabel = (start: number, end: number) => (start === end ? `Línea ${start}` : `Líneas ${start}–${end}`);
+export const linesLabel = (start: number, end: number) => (start === end ? `Line ${start}` : `Lines ${start}–${end}`);
 
 const isSubmit = (e: KeyboardEvent) => e.key === "Enter" && (e.metaKey || e.ctrlKey);
 
@@ -51,9 +51,9 @@ export function Thread({ comment: c }: { comment: LocatedComment }) {
   if (resolved && !expanded && unread <= 0)
     return (
       <div className="thread folded" ref={root} data-thread={c.id}>
-        <span className="tag">Resuelto</span>
+        <span className="tag">Resolved</span>
         <span className="excerpt">{c.messages[0]!.body}</span>
-        <button className="quiet" onClick={() => setExpanded(true)}>Mostrar</button>
+        <button className="quiet" onClick={() => setExpanded(true)}>Show</button>
       </div>
     );
 
@@ -67,19 +67,19 @@ export function Thread({ comment: c }: { comment: LocatedComment }) {
       {reply?.open ? (
         <Composer
           draftKey={key}
-          label="Responder"
+          label="Reply"
           onSubmit={async (body) => {
             if (await act("POST", "/replies", { body })) drafts.discard(key);
           }}
         />
       ) : (
         <div className="actions">
-          <button onClick={() => drafts.open(key, null)}>{reply ? "Seguir escribiendo" : "Responder"}</button>
+          <button onClick={() => drafts.open(key, null)}>{reply ? "Keep writing" : "Reply"}</button>
           <button onClick={() => void act("PATCH", "", { status: resolved ? "open" : "resolved" }).then(() => setExpanded(false))}>
-            {resolved ? "Reabrir" : "Resolver"}
+            {resolved ? "Reopen" : "Resolve"}
           </button>
-          <button className="quiet" onClick={() => confirm("¿Borrar el comentario y todas sus respuestas?") && void act("DELETE", "")}>Borrar</button>
-          {resolved && <button className="quiet" onClick={() => setExpanded(false)}>Ocultar</button>}
+          <button className="quiet" onClick={() => confirm("Delete the comment and all its replies?") && void act("DELETE", "")}>Delete</button>
+          {resolved && <button className="quiet" onClick={() => setExpanded(false)}>Hide</button>}
         </div>
       )}
     </div>
@@ -99,17 +99,17 @@ function MessageView({ draftKey, message: m, isNew, onEdit }: MessageProps) {
   return (
     <article className="message-item" data-author={m.author}>
       <header>
-        <strong>{m.author === "user" ? "Vos" : "LLM"}</strong>
-        <time dateTime={m.createdAt} className="note">{formatTime(m.createdAt)}{m.editedAt && " · editado"}</time>
-        {isNew && <span className="tag new">Nueva</span>}
+        <strong>{m.author === "user" ? "You" : "LLM"}</strong>
+        <time dateTime={m.createdAt} className="note">{formatTime(m.createdAt)}{m.editedAt && " · edited"}</time>
+        {isNew && <span className="tag new">New</span>}
         {m.author === "user" && !edit?.open && (
-          <button className="quiet" onClick={() => drafts.open(draftKey, null, m.body)}>{edit ? "Seguir editando" : "Editar"}</button>
+          <button className="quiet" onClick={() => drafts.open(draftKey, null, m.body)}>{edit ? "Keep editing" : "Edit"}</button>
         )}
       </header>
       {edit?.open ? (
         <Composer
           draftKey={draftKey}
-          label="Guardar"
+          label="Save"
           onSubmit={async (body) => {
             if (await onEdit(body)) drafts.discard(draftKey);
           }}
@@ -123,8 +123,8 @@ function MessageView({ draftKey, message: m, isNew, onEdit }: MessageProps) {
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
-  const time = date.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
-  return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString("es", { day: "numeric", month: "short" })} ${time}`;
+  const time = date.toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString("en", { day: "numeric", month: "short" })} ${time}`;
 }
 
 interface ComposerProps {
@@ -165,7 +165,7 @@ function Composer({ draftKey, label, disabled = false, onSubmit }: ComposerProps
       <textarea
         ref={input}
         aria-label={label}
-        placeholder="Escribí tu comentario"
+        placeholder="Write your comment"
         value={body}
         onChange={(e) => drafts.write(draftKey, e.target.value)}
         onKeyDown={(e) => {
@@ -175,11 +175,11 @@ function Composer({ draftKey, label, disabled = false, onSubmit }: ComposerProps
       />
       <div className="actions">
         <button className="primary" disabled={disabled || sending || !body.trim()} onClick={() => void submit()}>{label}</button>
-        <button onClick={() => drafts.discard(draftKey)}>Descartar</button>
+        <button onClick={() => drafts.discard(draftKey)}>Discard</button>
         {failed ? (
-          <span className="error" role="status">Todavía sin guardar: la app no responde. Seguimos probando.</span>
+          <span className="error" role="status">Not saved yet: the app is not responding. Still trying.</span>
         ) : (
-          <span className="note">Se guarda solo como borrador. Esc lo cierra.</span>
+          <span className="note">Saved automatically as a draft. Esc closes it.</span>
         )}
       </div>
     </div>
@@ -217,10 +217,10 @@ export function NewComment({ draftKey, open, anchor, place }: NewCommentProps) {
       {place ? (
         <p className="note">{linesLabel(place.startLine, place.endLine)}</p>
       ) : (
-        <p className="error" role="alert">El código cambió: lo que comentabas ya no está. Copiá el texto y comentá otra línea, o descartalo.</p>
+        <p className="error" role="alert">The code changed: what you were commenting on is gone. Copy the text and comment on another line, or discard it.</p>
       )}
       {error && place && <p className="error" role="alert">{error}</p>}
-      <Composer draftKey={draftKey} label="Comentar" disabled={!place} onSubmit={submit} />
+      <Composer draftKey={draftKey} label="Comment" disabled={!place} onSubmit={submit} />
     </div>
   );
 }
@@ -230,10 +230,10 @@ function FoldedDraft({ draftKey, anchor }: { draftKey: string; anchor: Anchor })
   const body = useDraftBody(draftKey);
   return (
     <div className="thread folded">
-      <span className="tag">Borrador</span>
+      <span className="tag">Draft</span>
       <span className="excerpt">{body}</span>
-      <button className="quiet" onClick={() => drafts.open(draftKey, anchor)}>Seguir escribiendo</button>
-      <button className="quiet" onClick={() => drafts.discard(draftKey)}>Descartar</button>
+      <button className="quiet" onClick={() => drafts.open(draftKey, anchor)}>Keep writing</button>
+      <button className="quiet" onClick={() => drafts.discard(draftKey)}>Discard</button>
     </div>
   );
 }

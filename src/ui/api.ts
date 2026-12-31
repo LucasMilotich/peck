@@ -38,7 +38,7 @@ export async function call<T>(method: string, path: string, body?: unknown, opts
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "La app no responde. Corré review en la terminal para volver a abrirla.");
+    throw new ApiError(0, "The app is not responding. Run review in the terminal to open it again.");
   }
   const data = (await res.json().catch(() => null)) as { error?: string } | null;
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `Error ${res.status}`);

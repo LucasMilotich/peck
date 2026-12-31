@@ -14,23 +14,23 @@ export interface Io {
   err(s: string): void;
 }
 
-const HELP = `Uso:
-  review [--no-open]                Abre la app en el navegador (--no-open solo imprime la dirección)
-  review stop                       Apaga la app
-  review comments [--json] [--all]  Muestra los comentarios abiertos de esta rama (--all suma los resueltos)
-  review reply <id> <texto>         Responde un comentario ("-" lee el texto de stdin)
-  review instructions               Imprime instrucciones para tu LLM (CLAUDE.md, AGENTS.md)
+const HELP = `Usage:
+  review [--no-open]                Open the app in the browser (--no-open only prints the address)
+  review stop                       Stop the app
+  review comments [--json] [--all]  Show the open comments of this branch (--all adds the resolved ones)
+  review reply <id> <text>          Reply to a comment ("-" reads the text from stdin)
+  review instructions               Print instructions for your LLM (CLAUDE.md, AGENTS.md)
 `;
 
-const INSTRUCTIONS = `## Code review local
+const INSTRUCTIONS = `## Local code review
 
-Dejo comentarios de review sobre los cambios de esta rama con \`review\`.
+I leave review comments on the changes of this branch with \`review\`.
 
-- Cuando te pida revisar mis comentarios, corré \`review comments\` dentro del worktree en el que estás trabajando.
-- Leé cada comentario con su código y corregí lo que haga falta. Los "desactualizado" apuntan a código que ya cambió: fijate si todavía aplican.
-- Después respondé cada uno con \`review reply <id> "<qué hiciste>"\`. Para textos largos o con comillas: \`review reply <id> -\` y el texto por stdin.
-- Si no estás de acuerdo o no lo cambiaste, respondé por qué.
-- No marques nada como resuelto ni edites los archivos de la review: eso lo hago yo.
+- When I ask you to check my comments, run \`review comments\` inside the worktree you are working in.
+- Read each comment with its code and fix what is needed. The "outdated" ones point to code that has already changed: check whether they still apply.
+- Then reply to each one with \`review reply <id> "<what you did>"\`. For long texts or texts with quotes: \`review reply <id> -\` with the text on stdin.
+- If you disagree or did not change it, reply with the reason.
+- Do not mark anything as resolved or edit the review files: I do that.
 `;
 
 export async function main(argv: string[], io: Io): Promise<number> {
@@ -42,7 +42,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     }
     switch (command) {
       case "stop":
-        io.out((await stopServer()) ? "App apagada.\n" : "No estaba abierta.\n");
+        io.out((await stopServer()) ? "App stopped.\n" : "It was not open.\n");
         return 0;
       case "__serve":
         await serve();
@@ -62,7 +62,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         io.out(HELP);
         return 0;
       default:
-        throw new Error(`No conozco el comando "${command}".\n\n${HELP}`);
+        throw new Error(`Unknown command "${command}".\n\n${HELP}`);
     }
   } catch (e) {
     io.err(`${(e as Error).message.trimEnd()}\n`);
@@ -77,7 +77,7 @@ async function openApp(args: string[], io: Io): Promise<void> {
   if (worktree) params.set("wt", worktree.id);
   const { port } = await ensureServer();
   const url = `http://127.0.0.1:${port}/#${params}`;
-  io.out(`Review abierta en ${url}\n`);
+  io.out(`Review open at ${url}\n`);
   if (!values["no-open"]) openBrowser(url);
 }
 
@@ -101,26 +101,26 @@ async function comments(args: string[], io: Io): Promise<void> {
   const located = wanted.length ? await locateComments(worktree, (await resolveBaseOrDefault(worktree, review.base)).base, wanted) : [];
   if (values.json) io.out(JSON.stringify({ worktree: worktree.path, branch: worktree.branch, comments: located }, null, 2) + "\n");
   else if (located.length) io.out(located.map(formatComment).join("\n"));
-  else io.out(values.all ? "No hay comentarios.\n" : "No hay comentarios abiertos.\n");
+  else io.out(values.all ? "No comments.\n" : "No open comments.\n");
 }
 
 function formatComment(c: LocatedComment): string {
   const start = c.startLine ?? c.anchor.startLine;
   const end = c.endLine ?? c.anchor.endLine;
-  const notes = [c.anchor.side === "old" && "lado viejo", c.outdated && "desactualizado", c.status === "resolved" && "resuelto"];
+  const notes = [c.anchor.side === "old" && "old side", c.outdated && "outdated", c.status === "resolved" && "resolved"];
   const lines = [
     `[${c.id}] ${c.path}:${start === end ? start : `${start}-${end}`}${notes.filter(Boolean).map((n) => ` (${n})`).join("")}`,
     ...c.anchor.code.map((line) => `> ${line}`),
-    ...c.messages.map((m) => `${m.author === "user" ? "usuario" : "llm"}: ${m.body.replaceAll("\n", "\n  ")}`),
+    ...c.messages.map((m) => `${m.author === "user" ? "user" : "llm"}: ${m.body.replaceAll("\n", "\n  ")}`),
   ];
   return lines.join("\n") + "\n";
 }
 
 /** Parsed by hand so that the text may start with a dash. */
 async function reply([id, ...rest]: string[], io: Io): Promise<void> {
-  if (!id || rest.length === 0) throw new Error("Uso: review reply <id> <texto>");
+  if (!id || rest.length === 0) throw new Error("Usage: review reply <id> <text>");
   const body = rest.length === 1 && rest[0] === "-" ? await text(io.stdin) : rest.join(" ");
   const { repo, worktree } = await currentWorktree(io.cwd);
   const comment = await new ReviewStore(repo, worktree).reply(id, "llm", body);
-  io.out(`Respuesta guardada en [${comment.id}].\n`);
+  io.out(`Reply saved on [${comment.id}].\n`);
 }

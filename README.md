@@ -1,1 +1,100 @@
-# peck
+<img src="assets/icon.svg" alt="" width="96">
+
+# Peck
+
+Code review of your git changes, on your machine, before you push. See the diff
+of all your projects and worktrees, leave comments, and let your LLM read them,
+fix the code and reply from the terminal. Nothing is uploaded anywhere.
+
+## Install
+
+You need Node 22 or later and git 2.36 or later. It runs on macOS and Linux.
+
+```sh
+git clone https://github.com/LucasMilotich/peck.git && cd peck
+npm install        # also builds the app
+npm install -g .   # makes the peck command available (review works too)
+```
+
+The app uses the cloned folder, so do not delete it. To update: `git pull && npm install`.
+
+## Use
+
+```sh
+cd ~/code/my-api   # any folder of a repo or worktree
+review
+```
+
+The app opens in its own window on that worktree, and the project is added. The
+first time, it downloads the window (Electron, about 100 MB). Use
+`review --browser` if you prefer the browser.
+
+The other worktrees of the repo show up by themselves. To add another repo, "Add
+project" opens the folder picker of your system (on Linux it uses zenity or
+kdialog).
+
+The **+** next to each project opens any branch, even without a worktree (you see
+its commits, and your folders are not touched), or creates a worktree for an
+existing or new branch. Drag the edges of the panels to change their width;
+double click resets it, and « minimizes the panel. **Terminal** opens your own
+terminal in the folder of the worktree. Closing the window stops the app.
+
+- **What is compared:** everything you have not pushed, even if you have not
+  committed it. If the branch is not on the remote, it is compared against the
+  point where it left the main one. You can pick another base at the top.
+- **Comment:** click a line number. For several lines, drag or use shift+click.
+  Cmd/Ctrl+Enter saves.
+- **Search:** the left panel filters projects, branches and worktrees. The file
+  list filters by name or path, and Enter goes to the first match.
+- **Read:** marks a file as reviewed and collapses it. If the file changes later,
+  the mark goes away and the app tells you.
+- **Overview:** every comment of the branch. If the code you commented on
+  changed, the comment leaves the diff and stays there with the original code.
+
+### Add it to your applications
+
+```sh
+review install-app
+```
+
+On macOS this creates `~/Applications/Peck.app`, to open from the Dock,
+Launchpad or Spotlight. On Linux it adds an entry to the applications menu. It
+runs the installed package, so updating the package updates the app. To remove
+it, delete that file.
+
+## Connect your LLM
+
+Any LLM that can use the terminal works. Add the instructions to your repo:
+
+```sh
+review instructions >> CLAUDE.md   # or AGENTS.md
+```
+
+Then ask it: "check my review comments". The commands it uses:
+
+```sh
+review comments [--json] [--all]
+review reply <id> "moved it to api.ts"
+echo "long text" | review reply <id> -
+```
+
+Each worktree only sees the comments of its branch. Resolving is up to you: there
+is no command for it. If your agent runs in a sandbox, it needs permission to
+write to `.git/local-review` in the main repo.
+
+## Where everything is stored
+
+| What | Where |
+|---|---|
+| Comments, replies, drafts, read files and chosen base | `.git/local-review/` in the repo (never committed) |
+| Projects and preferences | `~/.config/local-review/` |
+
+Known limits: if you rename a branch, its comments stay under the old name; and
+if you delete the repo, they are deleted with it.
+
+## Development
+
+```sh
+npm test            # uses temporary repos and Chromium (npx playwright install chromium)
+npm run typecheck
+```

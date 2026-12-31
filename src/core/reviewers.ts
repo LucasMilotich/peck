@@ -57,7 +57,9 @@ export async function updateReviewer(id: string, change: Partial<ReviewerInput>)
     const all = c.reviewers ?? [];
     const old = all.find((r) => r.id === id);
     if (!old) throw new NotFoundError("That reviewer no longer exists.");
-    const next = { id, ...checked({ ...old, ...change, project: { ...old.project, ...change.project } }) };
+    // Agents and skills belong to the tool.
+    const kept = change.tool === undefined || change.tool === old.tool ? old : { ...old, own: NONE, project: {} };
+    const next = { id, ...checked({ ...kept, ...change, project: { ...kept.project, ...change.project } }) };
     checkName(next, all);
     changed = next;
     return { ...c, reviewers: all.map((r) => (r === old ? next : r)) };

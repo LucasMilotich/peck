@@ -5,6 +5,7 @@ import type { ReviewerList, ReviewState } from "../server/api";
 import { call, messageOf } from "./api";
 import { useReview } from "./drafts";
 import { Resizer } from "./Resizer";
+import { ReviewerForm } from "./ReviewerForm";
 import { plural } from "./Sidebar";
 
 /** Reviews that ended while the panel was open, or that were seen later. */
@@ -37,6 +38,8 @@ interface Props {
 export function AiPanel({ state, prefs, side, room, focus, onFocus, onPrefs, onSee }: Props) {
   const { wt, drafts, reload } = useReview();
   const [list, setList] = useState<ReviewerList | null>(null);
+  /** Being changed, or "new". */
+  const [editing, setEditing] = useState<ReviewerItem | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,14 +99,28 @@ export function AiPanel({ state, prefs, side, room, focus, onFocus, onPrefs, onS
           )}
           <button className="quiet" aria-label="Close AI review" title="Close AI review" onClick={() => onPrefs({ aiOpen: false })}>×</button>
         </header>
+        {editing && list ? (
+          <ReviewerForm
+            key={editing === "new" ? "new" : editing.id}
+            reviewer={editing === "new" ? null : editing}
+            tools={list.tools}
+            projectId={state.projectId}
+            hasFolder={state.worktree.kind === "worktree"}
+            onSaved={async () => { await load(); await reload(); }}
+            onClose={() => setEditing(null)}
+          />
+        ) : (
         <div className="ai-body">
           {error && <p className="error" role="alert">{error}</p>}
           {list?.reviewers.length === 0 && <p className="note">There are no reviewers yet.</p>}
+          <div>
           <ul>
             {list?.reviewers.map((r) => (
-              <ReviewerRow key={r.id} reviewer={r} tools={list.tools} run={runOf(r.id)} onSelect={(on) => select(r.id, on)} onClear={() => void clear(r.id)} onSee={onSee} />
+              <ReviewerRow key={r.id} reviewer={r} tools={list.tools} run={runOf(r.id)} onSelect={(on) => select(r.id, on)} onClear={() => void clear(r.id)} onSee={onSee} onEdit={() => setEditing(r)} />
             ))}
           </ul>
+          {list && <button className="quiet add-reviewer" onClick={() => setEditing("new")}>+ Add reviewer</button>}
+          </div>
           <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
             <label>
               Focus (optional)
@@ -113,6 +130,7 @@ export function AiPanel({ state, prefs, side, room, focus, onFocus, onPrefs, onS
             <p className="note">Each reviewer gets your changes, and can read but not edit. The code goes to its provider.</p>
           </form>
         </div>
+        )}
       </aside>
     </>
   );
@@ -125,9 +143,10 @@ interface RowProps {
   onSelect(selected: boolean): void;
   onClear(): void;
   onSee(): void;
+  onEdit(): void;
 }
 
-function ReviewerRow({ reviewer, tools, run, onSelect, onClear, onSee }: RowProps) {
+function ReviewerRow({ reviewer, tools, run, onSelect, onClear, onSee, onEdit }: RowProps) {
   const tool = tools.find((t) => t.id === reviewer.tool)?.name;
   const about = [tool !== reviewer.name && tool, reviewer.model].filter(Boolean).join(" · ");
   return (
@@ -137,7 +156,8 @@ function ReviewerRow({ reviewer, tools, run, onSelect, onClear, onSee }: RowProp
           <input type="checkbox" checked={reviewer.selected && !reviewer.problem} disabled={reviewer.problem !== null} onChange={(e) => onSelect(e.target.checked)} />
           <span className="reviewer-name">{reviewer.name}</span>
         </label>
-        {about && <span className="note about" title={about}>{about}</span>}
+        <span className="note about" title={about}>{about}</span>
+        <button className="quiet" aria-label={`Edit ${reviewer.name}`} title="Edit" onClick={onEdit}>✎</button>
       </div>
       {reviewer.problem && <p className="note">{reviewer.problem}</p>}
       {run && (

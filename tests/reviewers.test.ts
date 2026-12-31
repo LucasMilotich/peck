@@ -81,3 +81,8 @@ test("the rest of the settings is kept", async () => {
   await addReviewer(input());
   expect(await getPrefs()).toMatchObject({ view: "split" });
 });
+
+test("with another tool, what was chosen for the old one is dropped in every project", async () => {
+  const { id } = await addReviewer(input({ own: { agent: "a", skills: ["s"] }, project: { p2: { agent: "b", skills: [] } } }));
+  expect(await updateReviewer(id, { tool: "claude", model: "opus" })).toMatchObject({ tool: "claude", model: "opus", own: { agent: null, skills: [] }, project: {} });
+});

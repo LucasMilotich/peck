@@ -68,12 +68,33 @@ it, delete that file.
 
 ## Ask an AI for a review
 
-**AI review** sends your changes to Claude Code, Codex or Gemini CLI, whichever you
-have installed, with your own account. You can tell it what to focus on. It can
-read the project, but not edit it. Meanwhile you can keep
-working; closing the window stops it.
+**AI review** opens a panel, at the right or at the bottom, with your reviewers.
+Each one is a tool and a model. Select one or more, tell them what to focus on if
+you want, and they review your changes at the same time, each with your own
+account. They can read the project, but not edit it. Meanwhile you can keep
+working; closing the window stops them.
 
-Its comments appear in the diff like yours, with its name. In each one:
+The first time, there is a reviewer for each tool you have installed. **Add
+reviewer** adds more, for example several models of OpenCode, and lets you see and
+choose the agents and skills of each tool:
+
+| Tool | Agent | Skills |
+|---|---|---|
+| Claude Code | yes | yes, except those of plugins |
+| OpenCode | yes | yes |
+| Codex | no | yes |
+| Gemini CLI | no | you can see yours, but it decides which ones to use |
+| Local server (Ollama, LM Studio…) | no | no |
+
+- Agents bring their instructions and model. What they can do is up to Peck: their
+  own permissions, hooks and MCP servers are not used.
+- The ones that come with the project start unselected, because the branch you are
+  reviewing may have changed them. Read them with **View** before using them.
+- A local server has to be compatible with OpenAI. It only sees the changes. To let
+  a local model read the rest of the project, use it through OpenCode.
+- Your code goes to the provider of each reviewer that you select.
+
+Its comments appear in the diff like yours, with the name of the reviewer. In each one:
 
 - **Ask to fix** tells the LLM that writes your code that you agree. It fixes it the
   next time you ask it to check your comments. Until then, it leaves it alone.

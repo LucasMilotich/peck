@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { addProject } from "../../src/core/config";
-import { answer, fakeAgent } from "../helpers/agent";
+import { answer, fakeAgent, fakeOpencode } from "../helpers/agent";
 import { startBrowser } from "../helpers/browser";
 import { makeRepo, tempDir, type TestRepo } from "../helpers/repo";
 
@@ -159,4 +159,126 @@ test("fits in a narrow window", async () => {
   expect(at.x + at.width).toBeLessThanOrEqual(900);
   expect(at.y + at.height).toBeLessThanOrEqual(720);
   expect((await box(diff)).height).toBeGreaterThan(150);
+});
+
+const form = (page: Page) => panel(page).getByRole("form");
+const add = (page: Page) => panel(page).getByRole("button", { name: "Add reviewer" }).click();
+const skill = (page: Page, name: string) => form(page).getByRole("listitem").filter({ hasText: name });
+
+test("sets up a reviewer of OpenCode with its model, agent and skills", async () => {
+  await fakeOpencode(dir, {
+    models: ["z/glm", "z/other"],
+    skills: [{ name: "safe", description: "Looks for holes", location: "/x/safe/SKILL.md", content: "own text" }],
+    config: { agent: { strict: { description: "Hard", prompt: "Be strict." } } },
+  }, finding("hm"));
+  await repo.write(".opencode/skill/rules/SKILL.md", "---\nname: rules\ndescription: House rules\n---\n<b>bold</b> text\n");
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await add(page);
+  await form(page).getByLabel("Tool").selectOption("opencode");
+  await skill(page, "safe").waitFor(SLOW);
+  expect(await form(page).locator("datalist option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value))).toEqual(["z/glm", "z/other"]);
+  await form(page).getByLabel("Name").fill("GLM");
+  await form(page).getByLabel("Model").fill("z/glm");
+  await form(page).getByLabel("Agent").selectOption({ label: "strict" });
+  await form(page).getByRole("button", { name: "View agent" }).click();
+  await form(page).getByText("Be strict.").waitFor();
+  await skill(page, "safe").getByRole("checkbox").check();
+  const rules = skill(page, "rules");
+  expect(await rules.getByRole("checkbox").isChecked()).toBe(false);
+  await rules.getByText("from this project").waitFor();
+  await rules.getByRole("button", { name: "View" }).click();
+  await rules.getByText("<b>bold</b> text").waitFor(); // as text, not as part of the page
+  await rules.getByRole("checkbox").check();
+  await form(page).getByRole("button", { name: "Save" }).click();
+  await reviewer(page, "GLM").getByText("OpenCode · z/glm").waitFor();
+  await panel(page).getByRole("checkbox", { name: "OpenCode" }).uncheck();
+  await panel(page).getByRole("button", { name: "Review with 1" }).click();
+  await reviewer(page, "GLM").getByText("1 comment").waitFor(SLOW);
+  const { args, prompt, env } = JSON.parse(await readFile(join(dir, "asked.json"), "utf8"));
+  expect(args).toEqual(["run", "--agent", "peck-reviewer", "-m", "z/glm"]);
+  expect(prompt).toContain("Use these skills for this review: safe, rules.");
+  expect(env.OPENCODE_CONFIG_CONTENT).toContain("Be strict.");
+});
+
+test("says what each tool does not let you choose", async () => {
+  await fakeAgent(dir, "gemini", "");
+  await fakeAgent(dir, "codex", "");
+  await mkdir(join(dir, ".gemini/skills/fast"), { recursive: true });
+  await writeFile(join(dir, ".gemini/skills/fast/SKILL.md"), "Be fast.");
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await add(page);
+  await form(page).getByLabel("Tool").selectOption("gemini");
+  await form(page).getByText("Gemini CLI decides which ones to use.").waitFor(SLOW);
+  await skill(page, "fast").getByRole("button", { name: "View" }).click();
+  await form(page).getByText("Be fast.").waitFor();
+  expect(await form(page).getByRole("checkbox").count()).toBe(0);
+  await form(page).getByLabel("Tool").selectOption("codex");
+  await form(page).getByText("Codex does not let you choose an agent.").waitFor(SLOW);
+  expect(await form(page).getByLabel("Tool").locator("option", { hasText: "Claude Code (not installed)" }).getAttribute("disabled")).not.toBeNull();
+});
+
+test("sets up a server on this computer", async () => {
+  await fakeAgent(dir, "claude", "");
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await add(page);
+  await form(page).getByLabel("Tool").selectOption("local");
+  await form(page).getByLabel("Name").fill("Home");
+  await form(page).getByLabel("Address").fill("localhost");
+  await form(page).getByLabel("Model").fill("qwen");
+  await form(page).getByRole("button", { name: "Save" }).click();
+  await form(page).getByRole("alert").getByText("Enter the address").waitFor();
+  expect(await form(page).getByLabel("Model").inputValue()).toBe("qwen");
+  await form(page).getByLabel("Address").fill("http://localhost:1");
+  await form(page).getByText("Your code will be sent to http://localhost:1").waitFor();
+  await form(page).getByRole("button", { name: "Save" }).click();
+  await reviewer(page, "Home").getByText("Local server · qwen").waitFor();
+});
+
+test("edits and deletes a reviewer, and another tool starts from zero", async () => {
+  await fakeAgent(dir, "claude", "");
+  await fakeAgent(dir, "codex", "");
+  await mkdir(join(dir, ".claude/skills/safe"), { recursive: true });
+  await writeFile(join(dir, ".claude/skills/safe/SKILL.md"), "x");
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await panel(page).getByRole("button", { name: "Edit Claude Code" }).click();
+  await form(page).getByLabel("Name").fill("Opus");
+  await form(page).getByLabel("Model").fill("opus");
+  await skill(page, "safe").getByRole("checkbox").check();
+  await form(page).getByRole("button", { name: "Save" }).click();
+  await panel(page).getByRole("button", { name: "Edit Opus" }).click();
+  await skill(page, "safe").waitFor(SLOW);
+  expect(await skill(page, "safe").getByRole("checkbox").isChecked()).toBe(true);
+  await form(page).getByLabel("Tool").selectOption("codex");
+  expect(await form(page).getByLabel("Model").inputValue()).toBe("");
+  await form(page).getByLabel("Tool").selectOption("claude");
+  await skill(page, "safe").waitFor(SLOW);
+  expect(await skill(page, "safe").getByRole("checkbox").isChecked()).toBe(false);
+  await form(page).getByRole("button", { name: "Cancel" }).click();
+  await reviewer(page, "Opus").getByText("Claude Code · opus").waitFor();
+  await panel(page).getByRole("button", { name: "Edit Opus" }).click();
+  page.once("dialog", (d) => void d.dismiss());
+  await form(page).getByRole("button", { name: "Delete" }).click();
+  expect(await form(page).count()).toBe(1);
+  page.once("dialog", (d) => void d.accept());
+  await form(page).getByRole("button", { name: "Delete" }).click();
+  await reviewer(page, "Codex").waitFor();
+  expect(await reviewer(page, "Opus").count()).toBe(0);
+});
+
+test("a skill that is gone can be seen and taken off", async () => {
+  await fakeAgent(dir, "claude", "");
+  const { page, server } = await browser.open(repo.dir);
+  await server.call("POST", "/api/reviewers", { name: "Old", tool: "claude", model: "", url: "", selected: true, own: { agent: "lost", skills: ["gone"] }, project: {} });
+  await toggle(page).click();
+  await panel(page).getByRole("button", { name: "Edit Old" }).click();
+  await skill(page, "gone").getByText("not found").waitFor(SLOW);
+  await skill(page, "gone").getByRole("checkbox").click();
+  expect(await form(page).getByLabel("Agent").locator("option:checked").innerText()).toBe("lost (not found)");
+  await form(page).getByRole("button", { name: "Save" }).click();
+  await reviewer(page, "Old").waitFor();
+  expect((await server.call("GET", "/api/reviewers")).body.reviewers[0].own).toEqual({ agent: "lost", skills: [] });
 });

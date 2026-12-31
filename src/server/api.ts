@@ -52,6 +52,7 @@ export interface BranchList {
 export interface ReviewState {
   /** Which review this is: it changes when the worktree switches branches. */
   reviewKey: string;
+  projectId: string;
   worktree: Worktree;
   base: Base;
   chosenBase: string | null;
@@ -185,7 +186,7 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
     }
     return {
       viewed, changedSinceViewed,
-      reviewKey: reviewKey(ctx.wt), worktree: ctx.wt, base: ctx.base, chosenBase: review.base, baseError: ctx.baseError,
+      reviewKey: reviewKey(ctx.wt), projectId: ctx.projectId, worktree: ctx.wt, base: ctx.base, chosenBase: review.base, baseError: ctx.baseError,
       branches, files, comments, drafts: review.drafts, ai: ai.list(ctx.store), ...versions,
       version: withAi(versions.version, ctx.store),
     };

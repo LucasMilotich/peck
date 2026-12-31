@@ -10,6 +10,8 @@ comments show up next to yours.
 Peck has no server and no account. Your code only leaves your machine if you ask
 an AI for a review, through the tool you already use.
 
+![Peck in use: commenting on a line, two AIs reviewing the changes, and the coding LLM replying with the fix](assets/demo.gif)
+
 ## Install
 
 You need Node 22 or later and git 2.36 or later. It runs on macOS and Linux.

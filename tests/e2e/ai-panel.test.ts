@@ -59,6 +59,7 @@ const box = async (l: ReturnType<Page["locator"]>) => (await l.boundingBox())!;
 const finding = (body: string) => answer({ summary: "Fine", comments: [{ path: "a.ts", side: "new", startLine: 1, endLine: 1, body }] });
 /** Answers once the test creates the file. */
 const waits = (file: string, then: string) => `const wait = () => fs.existsSync(${JSON.stringify(join(dir, file))}) ? (() => { ${then} })() : setTimeout(wait, 20); wait();`;
+/** Every change that is saved needs it: otherwise the next one could take its answer as its own. */
 async function saved(page: Page, action: () => Promise<unknown>, path: string) {
   await Promise.all([page.waitForResponse((r) => r.url().includes(path) && r.request().method() !== "GET"), action()]);
 }
@@ -66,7 +67,7 @@ async function saved(page: Page, action: () => Promise<unknown>, path: string) {
 test("the panel opens, moves and changes its size, and is as it was after reloading", async () => {
   await fakeAgent(dir, "claude", "");
   const { page } = await browser.open(repo.dir);
-  await toggle(page).click();
+  await saved(page, () => toggle(page).click(), "/prefs");
   expect(await toggle(page).getAttribute("aria-expanded")).toBe("true");
   const right = await box(panel(page));
   expect(right.width).toBe(340);
@@ -74,7 +75,7 @@ test("the panel opens, moves and changes its size, and is as it was after reload
   await handle(page).focus();
   await saved(page, () => page.keyboard.press("ArrowLeft"), "/prefs");
   expect((await box(panel(page))).width).toBe(350);
-  await panel(page).getByRole("button", { name: "Move to bottom" }).click();
+  await saved(page, () => panel(page).getByRole("button", { name: "Move to bottom" }).click(), "/prefs");
   const bottom = await box(panel(page));
   expect(bottom.height).toBe(280);
   expect(bottom.y + bottom.height).toBe(720);
@@ -90,7 +91,7 @@ test("the panel opens, moves and changes its size, and is as it was after reload
   await page.mouse.move(at.x + at.width / 2, 400);
   await page.mouse.down();
   await page.mouse.move(at.x + at.width / 2 - 50, 400);
-  await page.mouse.up();
+  await saved(page, () => page.mouse.up(), "/prefs");
   expect((await box(panel(page))).width).toBe(400);
   await page.getByRole("tab", { name: /Overview/ }).click();
   expect(await panel(page).isVisible()).toBe(true);

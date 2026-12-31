@@ -69,8 +69,10 @@ test("split view, context and full file", async () => {
   await a.getByRole("button", { name: "Full file" }).click();
   await a.getByText('"5"').waitFor();
   await a.getByText('"80"').waitFor();
+  const saved = page.waitForResponse((r) => r.url().includes("/prefs") && r.request().method() === "PUT");
   await page.getByRole("button", { name: "Side by side" }).click();
   await a.locator("table[data-view=split]").waitFor();
+  await saved;
   await page.reload();
   await file(page, "a.ts").locator("table[data-view=split]").waitFor();
 });

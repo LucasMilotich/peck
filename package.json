@@ -1,6 +1,6 @@
 {
   "name": "local-review",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Local code review of your git changes, with comments that your LLM can read and answer",
   "type": "module",
@@ -8,6 +8,7 @@
     "node": ">=22"
   },
   "bin": {
+    "peck": "dist/cli.js",
     "review": "dist/cli.js"
   },
   "files": [

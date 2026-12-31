@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { configDir } from "../core/config";
 import { readJson, updateJson } from "../core/json-store";
 
-export const APP_NAME = "Local Review";
+export const APP_NAME = "Peck";
 export const macApp = () => join(homedir(), "Applications", `${APP_NAME}.app`);
 
 /** An app opened from the dock does not get what the terminal has, such as the PATH where git is. */

@@ -17,7 +17,9 @@ export interface Io {
   err(s: string): void;
 }
 
-const HELP = `Usage:
+const HELP = `Peck: review your git changes before you push. "peck" and "review" are the same command.
+
+Usage:
   review                            Open the app on the current project
   review --browser                  Open it in the browser instead of its own window
   review --no-open                  Only start it and print its address
@@ -89,10 +91,10 @@ async function openApp(args: string[], io: Io): Promise<void> {
   const url = `http://127.0.0.1:${port}/#${params}`;
   if (!values["no-open"] && !values.browser) {
     await rememberTerminal();
-    if (await openWindow(io.cwd, await entryPoint())) return io.out("Review open in its own window.\n");
+    if (await openWindow(io.cwd, await entryPoint())) return io.out("Peck is open in its own window.\n");
     io.out("The window could not open here: using the browser.\n");
   }
-  io.out(`Review open at ${url}\n`);
+  io.out(`Peck is open at ${url}\n`);
   if (!values["no-open"]) openBrowser(url);
 }
 

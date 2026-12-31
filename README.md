@@ -1,4 +1,6 @@
-# local-review
+<img src="assets/icon.svg" alt="" width="96">
+
+# Peck
 
 Code review of your git changes, on your machine, before you push. See the diff
 of all your projects and worktrees, leave comments, and let your LLM read them,
@@ -11,7 +13,7 @@ You need Node 22 or later and git 2.36 or later. It runs on macOS and Linux.
 ```sh
 git clone <this repo> && cd local-review
 npm install        # also builds the app
-npm install -g .   # makes the review command available
+npm install -g .   # makes the peck command available (review works too)
 ```
 
 The app uses the cloned folder, so do not delete it. To update: `git pull && npm install`.
@@ -55,7 +57,7 @@ terminal in the folder of the worktree. Closing the window stops the app.
 review install-app
 ```
 
-On macOS this creates `~/Applications/Local Review.app`, to open from the Dock,
+On macOS this creates `~/Applications/Peck.app`, to open from the Dock,
 Launchpad or Spotlight. On Linux it adds an entry to the applications menu. It
 runs the installed package, so updating the package updates the app. To remove
 it, delete that file.

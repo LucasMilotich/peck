@@ -7,9 +7,9 @@
   --line: light-dark(#dcdfe5, #30363f);
   --text: light-dark(#1d2129, #d7dce3);
   --dim: light-dark(#5b6472, #949dab);
-  --accent: light-dark(#385dc7, #8ba6f5);
+  --accent: light-dark(#4353e0, #98a5ff);
   --on-accent: light-dark(#ffffff, #12161f);
-  --selected: light-dark(#dfe6fa, #2a3350);
+  --selected: light-dark(#e2e5fd, #2b3054);
   --add: light-dark(#e4f6e8, #1a3324);
   --add-num: light-dark(#c9ecd2, #21472f);
   --del: light-dark(#fdeaea, #3d2024);
@@ -112,6 +112,7 @@ body > #root > .blank { height: 100vh; }
 .files-pane > .diff-list { grid-area: 1 / 2; }
 .file-list { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
 .file-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
+.brand { display: flex; align-items: center; gap: 6px; padding: 8px 8px 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
 .panel-head { display: flex; align-items: center; gap: 4px; padding: 8px 4px 0 8px; }
 .toggle { margin-left: auto; font-size: 15px; line-height: 20px; }
 .panel-head[data-collapsed="true"] { flex: 1; padding: 0; }

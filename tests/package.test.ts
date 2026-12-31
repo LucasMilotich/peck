@@ -30,6 +30,7 @@ test("the packed app works once installed", async () => {
     const wt = `/api/wt/${paramsOf(url).get("wt")}`;
     const res = await fetch(new URL(wt, url), { headers: { "x-review-token": paramsOf(url).get("token")! } });
     expect(await res.json()).toMatchObject({ worktree: { branch: "feat" }, files: [] });
+    expect((await run(join(dir, "prefix/bin/peck"), ["--help"], { env })).stdout).toContain("Peck");
     expect((await review("comments")).stdout).toBe("No open comments.\n");
   } finally {
     expect((await review("stop")).stdout).toContain("stopped");

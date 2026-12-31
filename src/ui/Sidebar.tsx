@@ -1,3 +1,4 @@
+import logo from "../../assets/icon.svg";
 import { useState, type FormEvent } from "react";
 import { AddBranch } from "./AddBranch";
 import type { Worktree } from "../core/worktrees";
@@ -50,6 +51,7 @@ export function Sidebar({ projects, selected, collapsed, onToggle, onSelect, onC
 
   return (
     <nav className="sidebar" aria-label="Projects">
+      {!collapsed && <div className="brand"><img src={logo} alt="Peck" width={30} /><span aria-hidden>Peck</span></div>}
       <PanelHead name="Projects" collapsed={collapsed} onToggle={onToggle}>
         {projects.length > 0 && <Search label="Search projects and branches" value={search} onChange={setSearch} />}
       </PanelHead>

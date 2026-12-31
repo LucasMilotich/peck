@@ -1,4 +1,4 @@
-# local-review: diseño
+# Peck (antes local-review): diseño
 
 Estado: aprobado en conversación (2026-12-30).
 

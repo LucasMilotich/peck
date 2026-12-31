@@ -64,6 +64,9 @@ test("opens in its own window on the current worktree, and moves to another one"
   const { app, page } = await open(repo.dir);
   await page.getByRole("heading", { name: "main" }).waitFor(SLOW);
   await page.locator('section[data-path="a.ts"]').getByText("const").first().waitFor(SLOW);
+  expect(await page.title()).toBe("Peck");
+  await page.getByRole("img", { name: "Peck" }).waitFor(SLOW);
+  expect(await page.getByRole("img", { name: "Peck" }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   expect(page.url()).not.toContain("token");
   expect(await openAgain(join(repo.dir, "../linked"))).toBe(0);
   await page.locator('section[data-path="other.ts"]').waitFor(SLOW);

@@ -1,3 +1,4 @@
+import logo from "../../assets/icon.svg";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { DEFAULT_PREFS, type Prefs } from "../core/prefs";
@@ -55,7 +56,8 @@ export function App() {
   if (problem?.status === 401)
     return (
       <main className="blank">
-        <h1>Local review</h1>
+        <img src={logo} alt="" width={96} />
+        <h1>Peck</h1>
         <p>Open the app with the <code>review</code> command from your terminal.</p>
       </main>
     );

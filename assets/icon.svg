@@ -1,6 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="#385dc7"/>
-  <rect x="262" y="306" width="500" height="68" rx="34" fill="#fff" fill-opacity=".55"/>
-  <rect x="262" y="426" width="340" height="68" rx="34" fill="#7ee2a0"/>
-  <path d="M330 566h364a68 68 0 0 1 68 68v76a68 68 0 0 1-68 68H500l-96 78v-78h-74a68 68 0 0 1-68-68v-76a68 68 0 0 1 68-68z" fill="#fff"/>
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5468ff"/><stop offset="1" stop-color="#3340c4"/></linearGradient></defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sky)"/>
+  <g transform="translate(56 50) scale(.88)">
+    <path d="M662 470L872 540a16 16 0 0 1 0 30L662 612z" fill="#ffc233"/>
+    <path d="M384 388H560a136 136 0 0 1 136 136v108a136 136 0 0 1-136 136H392L276 862a16 16 0 0 1-28-12V524a136 136 0 0 1 136-136z" fill="#fff"/>
+    <path d="M696 520C690 380 590 300 452 286C360 276 268 244 200 186C184 300 208 420 248 512C286 434 372 420 470 428C560 434 640 456 696 520z" fill="#ff4d5e"/>
+    <circle cx="590" cy="514" r="36" fill="#1b2150"/><circle cx="603" cy="501" r="12" fill="#fff"/>
+    <rect x="326" y="590" width="196" height="42" rx="21" fill="#2fc27a"/><rect x="326" y="664" width="122" height="42" rx="21" fill="#ff4d5e"/>
+  </g>
 </svg>

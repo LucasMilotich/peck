@@ -11,6 +11,11 @@ const SAVING_MS = 500;
 const CLI = join(__dirname, "cli.js");
 
 app.setName(APP_NAME);
+// Linux pairs the window with the entry of the applications menu, and its icon, by this name.
+if (process.platform === "linux") {
+  app.commandLine.appendSwitch("class", "local-review");
+  app.setDesktopName("local-review.desktop");
+}
 app.setPath("userData", join(configDir(), "desktop"));
 
 let window: BrowserWindow | null = null;
@@ -44,7 +49,7 @@ else {
 
 function open(cwd: string): void {
   queue = queue.then(() => show(cwd)).catch((e: Error) => {
-    dialog.showErrorBox("Local Review could not open", e.message);
+    dialog.showErrorBox(`${APP_NAME} could not open`, e.message);
     if (!window) app.exit(1);
   });
 }

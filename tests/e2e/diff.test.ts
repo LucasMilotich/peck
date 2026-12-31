@@ -166,7 +166,7 @@ test("code is shown as text, never as html", async () => {
   await repo.write("x.html", `<img src=x onerror="document.title='pwned'">\n`);
   const { page } = await browser.open(repo.dir);
   await file(page, "x.html").getByText("onerror").waitFor();
-  expect(await page.locator("img").count()).toBe(0);
+  expect(await file(page, "x.html").locator("img").count()).toBe(0);
   expect(await page.title()).not.toBe("pwned");
 });
 

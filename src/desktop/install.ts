@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -30,10 +30,18 @@ async function installMacApp(electron: string, dist: string): Promise<string> {
     await run("codesign", ["--force", "--deep", "--sign", "-", draft]); // its contents changed: without this it does not open
     await rm(app, { recursive: true, force: true });
     await rename(draft, app);
+    await removeOldApp();
   } finally {
     await rm(draft, { recursive: true, force: true });
   }
   return app;
+}
+
+/** Until 0.6 the app had another name. */
+export async function removeOldApp(): Promise<void> {
+  const old = join(homedir(), "Applications/Local Review.app");
+  const manifest = await readFile(join(old, "Contents/Resources/app/package.json"), "utf8").catch(() => "");
+  if (manifest.includes('"local-review"')) await rm(old, { recursive: true, force: true });
 }
 
 /** The app runs the code of the installed package, so updating the package updates the app. */
@@ -42,7 +50,7 @@ const main = ${JSON.stringify(main)};
 if (existsSync(main)) require(main);
 else {
   const { app, dialog } = require("electron");
-  dialog.showErrorBox("Local Review is not where it was", "Install it again with npm, and then run: review install-app");
+  dialog.showErrorBox("${APP_NAME} is not where it was", "Install it again with npm, and then run: review install-app");
   app.exit(1);
 }
 `;

@@ -52,10 +52,16 @@ test("simultaneous launches share one server", async () => {
 });
 
 test("uses another port when the usual one is taken", async () => {
-  const blocker = createServer().listen(7357, "127.0.0.1");
-  // If something else already has the port, it is taken all the same.
-  await new Promise((r) => blocker.once("listening", r).once("error", r));
-  const url = urlIn((await cli.run(["--no-open"])).out);
+  let blocker = createServer();
+  let url: URL;
+  for (;;) {
+    const ours = await new Promise<boolean>((r) => blocker.once("listening", () => r(true)).once("error", () => r(false)).listen(7357, "127.0.0.1"));
+    url = urlIn((await cli.run(["--no-open"])).out);
+    if (ours || url.port !== "7357") break;
+    // Something else had the port, like another test, and left it before the app looked.
+    await cli.run(["stop"]);
+    blocker = createServer();
+  }
   expect(url.port).not.toBe("7357");
   expect(await get(url, "/api/health")).toHaveProperty("version");
   blocker.close();

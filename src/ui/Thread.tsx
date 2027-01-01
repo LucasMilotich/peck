@@ -100,10 +100,12 @@ interface MessageProps {
 const reviewerColors = new Map<string, number>();
 
 /** Decides its color: the user, the LLM that writes the code, or one of the reviewers. */
-function whoOf({ author, by }: Message): string {
+export function whoOf({ author, by }: Message): string {
   if (author === "user") return "user";
   return by ? reviewerColor(by) : "llm";
 }
+
+export const writerOf = ({ author, by }: Message) => (author === "user" ? "You" : (by ?? "LLM"));
 
 export function reviewerColor(by: string): string {
   if (!reviewerColors.has(by)) reviewerColors.set(by, reviewerColors.size % 4);
@@ -113,7 +115,7 @@ export function reviewerColor(by: string): string {
 function MessageView({ draftKey, message: m, isNew, onEdit }: MessageProps) {
   const { drafts } = useReview();
   const edit = useDrafts().find((d) => d.key === draftKey);
-  const name = m.author === "user" ? "You" : (m.by ?? "LLM");
+  const name = writerOf(m);
   return (
     <article className="message-item" data-who={whoOf(m)}>
       <header>

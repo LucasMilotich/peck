@@ -1,26 +1,36 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReviewState } from "../server/api";
 import { Code } from "./Diff";
 import { useDraftBody, useDrafts, useReview, type DraftView } from "./drafts";
-import { Thread } from "./Thread";
+import { Thread, whoOf, writerOf } from "./Thread";
 
 interface Props {
   state: ReviewState;
+  /** Only the threads that this one started. Null for all. */
+  writer: string | null;
+  onWriter(writer: string | null): void;
   /** Shows a thread, or a file when there is no thread, in the diff. */
   onGo(path: string, commentId: string | null): void;
 }
 
-export function Overview({ state, onGo }: Props) {
+export function Overview({ state, writer, onWriter, onGo }: Props) {
   const [all, setAll] = useState(false);
   const inDiff = new Set(state.files.map((f) => f.path));
   // A resolved comment with a new reply stays here even after it is read, so it does not vanish while reading.
   const surfaced = useRef(new Set<string>());
   for (const c of state.comments) if (c.messages.length > c.readCount) surfaced.current.add(c.id);
-  const shown = state.comments.filter((c) => all || c.status === "open" || surfaced.current.has(c.id));
-  const drafts = useDrafts().filter((d) => d.anchor);
+  const listed = state.comments.filter((c) => all || c.status === "open" || surfaced.current.has(c.id));
+  const by = Map.groupBy(listed, (c) => writerOf(c.messages[0]!));
+  // The chosen one stays, even when none of its comments is left.
+  const writers = [...new Set([...by.keys(), ...(writer === null ? [] : [writer])])].sort((a, b) => Number(b === "You") - Number(a === "You") || a.localeCompare(b));
+  const shown = writer === null ? listed : (by.get(writer) ?? []);
+  const allDrafts = useDrafts().filter((d) => d.anchor);
+  const drafts = writer === null || writer === "You" ? allDrafts : [];
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => void root.current?.scrollTo(0, 0), [writer]);
 
   return (
-    <div className="overview">
+    <div className="overview" ref={root}>
       <div className="overview-head">
         <div className="segmented" role="group" aria-label="Which comments to show">
           <button aria-pressed={!all} onClick={() => setAll(false)}>Open</button>
@@ -28,6 +38,19 @@ export function Overview({ state, onGo }: Props) {
         </div>
         <p className="note">Your LLM reads them with <code>review comments</code> and answers with <code>review reply</code>.</p>
       </div>
+      {(writers.length > 1 || writer !== null) && (
+        <div className="writers" role="group" aria-label="Written by">
+          <button aria-pressed={writer === null} onClick={() => onWriter(null)}>Everyone <span className="count">{listed.length}</span></button>
+          {writers.map((name) => {
+            const first = state.comments.find((c) => writerOf(c.messages[0]!) === name)?.messages[0];
+            return (
+              <button key={name} aria-pressed={writer === name} onClick={() => onWriter(name)}>
+                <span className="dot" data-who={first && whoOf(first)} aria-hidden />{name} <span className="count">{by.get(name)?.length ?? 0}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {drafts.map((d) => (
         <DraftItem key={d.key} draft={d} onGo={inDiff.has(d.anchor!.path) ? () => onGo(d.anchor!.path, null) : null} />
       ))}
@@ -53,8 +76,8 @@ export function Overview({ state, onGo }: Props) {
       })}
       {shown.length + drafts.length === 0 && (
         <div className="blank">
-          <h2>{state.comments.length ? "No open comments left" : "No comments yet"}</h2>
-          <p>To leave one, click a line number in the diff. Drag to select several.</p>
+          <h2>{writer !== null ? `No ${all ? "" : "open "}comments of ${writer}` : state.comments.length ? "No open comments left" : "No comments yet"}</h2>
+          {writer === null && <p>To leave one, click a line number in the diff. Drag to select several.</p>}
         </div>
       )}
     </div>

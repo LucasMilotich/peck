@@ -1,7 +1,7 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, expect, test } from "vitest";
-import { askLocal, findLocalServers, listLocalModels } from "../src/server/local-llm";
+import { askLocal, findLocalServers, listLocalModels, tooLong } from "../src/server/local-llm";
 
 let server: http.Server | undefined;
 afterEach(() => {
@@ -114,4 +114,15 @@ test("does not wait long for the models", async () => {
 test("finds only the servers that answer, even with no models yet", async () => {
   const url = await serve((_, res) => res.end('{"object":"list","data":null}')); // as Ollama does when it has none
   expect(await findLocalServers([{ name: "Off", url: "http://127.0.0.1:1" }, { name: "Ollama", url }])).toEqual([{ name: "Ollama", url }]);
+});
+
+test.each([
+  ["http://localhost:1234 answered with an error: Prompt is too long: 47950 tokens > 32768 maximum context length", { sent: 47950, max: 32768 }],
+  ["This model's maximum context length is 8,192 tokens. However, your messages resulted in 9,500 tokens.", { sent: 9500, max: 8192 }],
+  ["request (9000 tokens) exceeds the available context size (4096 tokens)", { sent: 9000, max: 4096 }],
+  ["http://localhost:1234 answered with an error (400): context_length_exceeded", {}],
+  ["http://localhost:1234 answered with an error (404): model qwen not found", null],
+  ["Failed to load the model: not enough memory", null],
+])("knows when the prompt was too long: %s", (message, expected) => {
+  expect(tooLong(message)).toEqual(expected);
 });

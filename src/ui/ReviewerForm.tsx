@@ -269,7 +269,11 @@ interface PickerProps {
   onChange(chosen: Chosen): void;
 }
 
+/** With more than this, agents and skills can be searched. */
+const MANY = 3;
+
 function AgentPicker({ toolName, extras, chosen, onChange }: PickerProps) {
+  const [search, setSearch] = useState("");
   const [viewing, setViewing] = useState(false);
   if (!extras.agents) return <p className="note">{toolName} does not let you choose an agent.</p>;
   const origin: Origin = chosen.project.agent !== null ? "project" : "own";
@@ -282,6 +286,12 @@ function AgentPicker({ toolName, extras, chosen, onChange }: PickerProps) {
       own: { ...chosen.own, agent: from === "own" ? picked : from === "project" ? chosen.own.agent : null },
       project: { ...chosen.project, agent: from === "project" ? picked : null },
     });
+  };
+  const found = search.trim() ? extras.agents.filter((a) => matches(search, `${a.name} ${a.description}`)).sort((a, b) => Number(matches(search, b.name)) - Number(matches(search, a.name))) : null; // first those with that name
+  const pickFound = (a: Extra | undefined) => {
+    if (!a) return;
+    pick(`${a.origin}:${a.name}`);
+    setSearch("");
   };
   const group = (from: Origin, label: string, ofPlugin = false) => {
     const list = extras.agents!.filter((a) => a.origin === from && !!a.plugin === ofPlugin);
@@ -299,6 +309,20 @@ function AgentPicker({ toolName, extras, chosen, onChange }: PickerProps) {
           {group("project", "From this project")}
         </select>
       </label>
+      {extras.agents.length > MANY && <Search label="Search agents" value={search} onChange={setSearch} onEnter={() => pickFound(found?.[0])} />}
+      {found && (found.length === 0 ? <p className="note">No agent matches.</p> : (
+        <ul className="found" aria-label="Agents found">
+          {found.map((a) => (
+            <li key={`${a.origin}:${a.name}`}>
+              <button type="button" onClick={() => pickFound(a)}>
+                <span className="reviewer-name">{a.name}</span>
+                {a.origin === "project" && <span className="tag">from this project</span>}
+                {a.description && <span className="note">{a.description}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ))}
       {agent && (
         <>
           {agent.description && <p className="note">{agent.description}</p>}
@@ -314,9 +338,6 @@ function AgentPicker({ toolName, extras, chosen, onChange }: PickerProps) {
     </div>
   );
 }
-
-/** From this many on, the skills can be searched. */
-const MANY = 8;
 
 function SkillPicker({ toolName, extras, chosen, onChange }: PickerProps) {
   const [search, setSearch] = useState("");
@@ -342,6 +363,7 @@ function SkillPicker({ toolName, extras, chosen, onChange }: PickerProps) {
           {picked > 0 && <span className="note">{picked} chosen</span>}
         </div>
       )}
+      {search.trim() && !skills.some((s) => matches(search, `${s.name} ${s.description}`)) && <p className="note">No skill matches.</p>}
       <ul>
         {extras.canPickSkills && lost.map(({ name, origin }) => (
           <li key={`lost:${origin}:${name}`} className="skill">

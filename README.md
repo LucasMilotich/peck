@@ -71,6 +71,7 @@ terminal in the folder of the worktree. Closing the window stops the app.
   the mark goes away and the app tells you.
 - **Overview:** every comment of the branch. If the code you commented on
   changed, the comment leaves the diff and stays there with the original code.
+  You can show only what one person or AI wrote.
 
 ### Add it to your applications (npm)
 
@@ -114,6 +115,8 @@ reviewer you can see and choose its agent and skills, and they are remembered:
 - A local server has to be compatible with OpenAI. If Ollama or LM Studio are on, Peck
   finds them and lists their models; for any other, write its address. It only sees the changes. To let
   a local model read the rest of the project, use it through OpenCode.
+- When the changes do not fit in the context of a local model, Peck reviews them in
+  parts. It takes longer, and the model does not see the other parts.
 - If your session of Claude Code or Codex has expired, **Sign in** opens their page in your
   browser, and the review goes on when you finish.
 - Your code goes to the provider of each reviewer that you select.

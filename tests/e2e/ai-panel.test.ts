@@ -260,6 +260,54 @@ test("sets up a reviewer of OpenCode with its model, agent and skills", async ()
   expect(env.OPENCODE_CONFIG_CONTENT).toContain("Be strict.");
 });
 
+test("the overview can show only what one wrote, and See comments opens it that way", async () => {
+  await fakeAgent(dir, "claude", finding("from claude"));
+  await fakeAgent(dir, "codex", finding("from codex"));
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await saved(page, () => panel(page).getByRole("checkbox", { name: "Codex" }).check(), "/reviewers/");
+  await panel(page).getByRole("button", { name: "Review with 2" }).click();
+  await reviewer(page, "Claude Code").getByRole("button", { name: "See comments" }).waitFor(SLOW);
+  await reviewer(page, "Codex").getByRole("button", { name: "See comments" }).click(SLOW);
+  const overview = page.getByRole("tabpanel", { name: "Overview" });
+  const writers = overview.getByRole("group", { name: "Written by" });
+  await overview.getByText("from codex").waitFor();
+  expect(await overview.getByText("from claude").count()).toBe(0);
+  expect(await writers.getByRole("button", { name: "Codex 1" }).getAttribute("aria-pressed")).toBe("true");
+
+  await reviewer(page, "Claude Code").getByRole("button", { name: "See comments" }).click();
+  await overview.getByText("from claude").waitFor();
+  expect(await overview.getByText("from codex").count()).toBe(0);
+  page.once("dialog", (d) => void d.accept());
+  await overview.getByRole("button", { name: "Delete" }).click(); // the last one: it says so, and does not jump to the others
+  await overview.getByText("No open comments of Claude Code").waitFor();
+  await writers.getByRole("button", { name: /^Everyone/ }).click();
+  await overview.getByText("from codex").waitFor();
+});
+
+test("many agents can be searched", async () => {
+  await fakeAgent(dir, "claude", "");
+  await mkdir(join(dir, ".claude/agents"), { recursive: true });
+  for (const [name, description] of [["ana", "Security holes"], ["bob", "Speed"], ["cid", "Style"], ["dan", "Security of data"], ["eve", "Tests"]])
+    await writeFile(join(dir, `.claude/agents/${name}.md`), `---\nname: ${name}\ndescription: ${description}\n---\nx`);
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  await add(page);
+  const search = form(page).getByRole("searchbox", { name: "Search agents" });
+  await search.fill("security", SLOW);
+  const found = form(page).getByRole("list", { name: "Agents found" }).getByRole("button");
+  await expect.poll(() => found.count()).toBe(2);
+  await search.fill("nobody");
+  await form(page).getByText("No agent matches").waitFor();
+  await search.fill("security");
+  await found.filter({ hasText: "dan" }).click();
+  expect(await form(page).getByRole("combobox", { name: "Agent" }).locator("option:checked").innerText()).toBe("dan");
+  expect(await search.inputValue()).toBe("");
+  await search.fill("speed");
+  await search.press("Enter"); // the first one
+  expect(await form(page).getByRole("combobox", { name: "Agent" }).locator("option:checked").innerText()).toBe("bob");
+});
+
 test("many skills can be searched", async () => {
   await fakeAgent(dir, "claude", "");
   for (let i = 0; i < 12; i++) {

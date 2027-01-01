@@ -122,6 +122,8 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
   const version = useRef<string | null>(null);
   const [tab, setTab] = useState<"files" | "overview">("files");
   const [focus, setFocus] = useState("");
+  /** Whose comments the overview shows. Null for all of them. */
+  const [writer, setWriter] = useState<string | null>(null);
   const windowWidth = useWindowWidth();
   /** Belongs to the branch being shown: it is replaced when the worktree switches to another. */
   const [drafts, setDrafts] = useState<DraftStore | null>(null);
@@ -156,6 +158,8 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
   useEffect(() => {
     if (actual && actual !== wt) onMoved(actual);
   }, [actual]);
+
+  useEffect(() => setWriter(null), [state?.reviewKey]);
 
   const review = useMemo(() => drafts && { wt, drafts, reload, onChanged }, [wt, drafts, reload, onChanged]);
 
@@ -248,9 +252,9 @@ function ReviewScreen({ wt, prefs, onPrefs, onMoved, onChanged }: ScreenProps) {
         )}
       </div>
       <div className="panel" role="tabpanel" aria-label="Overview" hidden={tab !== "overview"}>
-        <Overview state={state} onGo={goToThread} />
+        <Overview state={state} writer={writer} onWriter={setWriter} onGo={goToThread} />
       </div>
-      {prefs.aiOpen && <AiPanel state={state} prefs={prefs} side={aiSide} room={room} focus={focus} onFocus={setFocus} onPrefs={onPrefs} onSee={() => setTab("overview")} />}
+      {prefs.aiOpen && <AiPanel state={state} prefs={prefs} side={aiSide} room={room} focus={focus} onFocus={setFocus} onPrefs={onPrefs} onSee={(name) => { setWriter(name); setTab("overview"); }} />}
       </div>
     </main>
     </ReviewContext>

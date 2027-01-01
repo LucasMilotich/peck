@@ -44,6 +44,13 @@ export async function askLocal(address: string, model: string, prompt: string, s
   return content;
 }
 
+/** Null if a server failed for another reason. Each one says it in its own way, and some say how many tokens were sent and fit. */
+export function tooLong(error: string): { sent?: number; max?: number } | null {
+  if (!/too long|too many tokens|context[ _](length|size|window)/i.test(error)) return null;
+  const counts = (error.replace(/(\d),(?=\d{3})/g, "$1").match(/(?<![:.\d])\d{3,}(?= tokens| max|\))/g) ?? []).map(Number);
+  return counts.length === 2 ? { sent: Math.max(...counts), max: Math.min(...counts) } : {};
+}
+
 const notUnderstood = (address: string) => new Error(`We do not understand what ${address} answered. Is it compatible with OpenAI?`);
 
 /** Null as the body to only read. `onLine` gets the lines of an answer that comes in pieces, which is then empty here. */

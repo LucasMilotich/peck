@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { addProject } from "../src/core/config";
 import { currentWorktree } from "../src/core/worktrees";
 import { answer, fakeAgent } from "./helpers/agent";
@@ -223,4 +225,69 @@ test("says which skills were missing, and lists what each tool has", async () =>
   await start();
   expect((await finished()).ai).toMatchObject({ status: "done", missing: ["gone"] });
   expect((await asked()).prompt).toContain("peck:rules");
+});
+
+/** A server with a model that reads up to `max` tokens, and comments on each line that says BUG. */
+async function localModel(max: number, refusal: (sent: number) => string, fails = () => false) {
+  const prompts: string[] = [];
+  const http = createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    const prompt = JSON.parse(text).messages[0].content as string;
+    const sent = Math.ceil(prompt.length / 3);
+    if (sent > max || fails()) return void res.writeHead(400).end(JSON.stringify({ error: { message: refusal(sent) } }));
+    prompts.push(prompt);
+    const comments: object[] = [];
+    let path = "";
+    for (const line of prompt.slice(prompt.indexOf("The changes follow.")).split("\n")) {
+      path = line.match(/^=== (\S+)/)?.[1] ?? path;
+      const n = line.match(/^\+ +(\d+) \| .*BUG/)?.[1];
+      if (n) comments.push({ path, startLine: Number(n), body: `in ${path}:${n}` });
+    }
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ summary: `Part ${prompts.length}.`, comments }) } }] }));
+  });
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+  onTestFinished(() => void http.close());
+  const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  await server.call("POST", "/api/reviewers", { ...INPUT, tool: "local", name: "Qwen", model: "qwen", url });
+  return prompts;
+}
+
+test.each([
+  ["with how much fits", (sent: number) => `Prompt is too long: ${sent} tokens > 4000 maximum context length`],
+  ["without saying how much fits", () => "This exceeds the available context size"],
+])("changes that do not fit in a local model are reviewed in parts: refused %s", async (_, refusal) => {
+  const prompts = await localModel(4_000, refusal);
+  const lines = (name: string, count: number) => Array.from({ length: count }, (_, i) => `const ${name}${i} = ${i};${i % 50 === 7 ? " // BUG" : ""}\n`).join("");
+  for (const name of ["b", "c", "d"]) await repo.write(`${name}.ts`, lines(name, 100));
+  await repo.write("huge.ts", lines("huge", 900)); // it does not fit even alone
+  expect((await start("", "local")).status).toBe(200);
+  const { ai, comments } = await finished();
+  expect(ai).toMatchObject({ status: "done", error: null, skipped: 0, omitted: [], added: 2 * 3 + 18 });
+  expect(new Set(comments.map((c: any) => c.messages[0].body)).size).toBe(24); // each one once
+  expect(comments.every((c: any) => c.anchor.code[0].includes("BUG"))).toBe(true);
+  expect(prompts.length).toBeGreaterThan(3);
+  expect(prompts[1]).toContain(`part 2 of ${prompts.length}`);
+  expect(ai.summary).toContain("Part 1.");
+  const steps = (await server.call("GET", `${wt}/ai/${await idOf("local")}`)).body.map((s: any) => s.text);
+  expect(steps).toContain(`They do not fit in Qwen at once: reviewing them in ${prompts.length} parts`);
+});
+
+test("when it stops half way, says how far it went and keeps those comments", async () => {
+  let read = 0;
+  await localModel(1_500, (sent) => (read ? "The computer went to sleep" : `Prompt is too long: ${sent} tokens > 1500 maximum context length`), () => read++ > 0);
+  for (const name of ["b", "c", "d"]) await repo.write(`${name}.ts`, `const ${name} = 1; // BUG\n${"const filler = 1;\n".repeat(100)}`);
+  await start("", "local");
+  const { ai, comments } = await finished();
+  expect(ai).toMatchObject({ status: "failed", error: expect.stringMatching(/^Qwen reviewed 1 of \d+ parts, and its comments are saved\. Then it failed: .*went to sleep/) });
+  expect(comments).toHaveLength(1);
+});
+
+test.each([
+  ["Prompt is too long: 900 tokens > 100 maximum context length", /longer context.*Prompt is too long/s],
+  ["memory guard rejected this prompt: close other apps, or reduce context length", /not enough free memory.*close other apps/s],
+])("says what to do when the model cannot read even a small part: %s", async (refusal, advice) => {
+  await localModel(100, () => refusal);
+  await start("", "local");
+  expect((await finished()).ai).toMatchObject({ status: "failed", error: expect.stringMatching(advice) });
 });

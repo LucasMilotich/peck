@@ -34,7 +34,8 @@ interface Props {
   focus: string;
   onFocus(focus: string): void;
   onPrefs(change: Partial<Prefs>, save?: boolean): void;
-  onSee(): void;
+  /** Shows the comments of a reviewer. */
+  onSee(name: string): void;
 }
 
 /** Chooses which AIs review the changes, and shows how they do. */
@@ -152,7 +153,7 @@ export function AiPanel({ state, prefs, side, room, focus, onFocus, onPrefs, onS
           <div>
           <ul>
             {list?.reviewers.map((r) => (
-              <ReviewerRow key={r.id} reviewer={r} tools={list.tools} run={runOf(r.id)} projectId={state.projectId} hasFolder={state.worktree.kind === "worktree"} onSelect={(selected) => change(r.id, { selected })} onChoose={({ own, project }) => change(r.id, { own, project: { [state.projectId]: project } })} onClear={() => void clear(r.id)} onSee={onSee} onEdit={() => setEditing(r)} signingIn={signingIn.includes(r.tool)} onSignIn={() => void signIn(r.tool)} onCancelSignIn={() => cancelSignIn(r.tool)} />
+              <ReviewerRow key={r.id} reviewer={r} tools={list.tools} run={runOf(r.id)} projectId={state.projectId} hasFolder={state.worktree.kind === "worktree"} onSelect={(selected) => change(r.id, { selected })} onChoose={({ own, project }) => change(r.id, { own, project: { [state.projectId]: project } })} onClear={() => void clear(r.id)} onSee={() => onSee(runOf(r.id)!.name)} onEdit={() => setEditing(r)} signingIn={signingIn.includes(r.tool)} onSignIn={() => void signIn(r.tool)} onCancelSignIn={() => cancelSignIn(r.tool)} />
             ))}
           </ul>
           {list && <button className="quiet add-reviewer" onClick={() => setEditing("new")}><Icon name="plus" />Add reviewer</button>}

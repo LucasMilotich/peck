@@ -270,7 +270,7 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
     const current = lines.slice(start - 1, end);
     if (!Array.isArray(expected) || expected.length !== current.length || current.some((l, i) => l !== expected[i]))
       throw new HttpError(409, "The code changed while you were writing. Your text is still here: check the line and save again.");
-    return ctx.store.addComment(makeAnchor(path, side, start, end, lines), string(body, "body"));
+    return ctx.store.addComment(makeAnchor(path, side, start, end, lines), string(body, "body"), draftOf(body));
   }
 
   async function projectRoute(id: string, route: string, url: URL, body: Fields): Promise<unknown> {
@@ -345,11 +345,11 @@ export function createApi(appVersion: string, ai = new AiReviews()) {
       case "DELETE comments/:id":
         return store.deleteComment(id);
       case "POST comments/:id/replies":
-        return store.reply(id, "user", string(body, "body"));
+        return store.reply(id, "user", string(body, "body"), draftOf(body));
       case "POST comments/:id/read":
         return store.markRead(id);
       case "PATCH comments/:id/messages/:id":
-        return store.editMessage(id, subId, string(body, "body"));
+        return store.editMessage(id, subId, string(body, "body"), draftOf(body));
       default:
         throw new HttpError(404, "Not found.");
     }
@@ -426,6 +426,9 @@ function parsePrefs(body: Fields): Partial<Prefs> {
   }
   return prefs;
 }
+
+/** The draft that the text being sent was written in, if any. */
+const draftOf = (body: Fields) => (body.draft === undefined ? undefined : string(body, "draft"));
 
 function saveDraft(store: ReviewStore, body: Fields): Promise<void> {
   return store.saveDraft({ key: string(body, "key"), body: string(body, "body"), anchor: (body.anchor ?? null) as Anchor | null });

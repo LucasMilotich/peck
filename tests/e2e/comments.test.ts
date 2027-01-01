@@ -162,6 +162,35 @@ test("drafts survive a reload, closing with escape, and disappear when sent", as
   expect((await (await store()).load()).drafts).toEqual([]);
 });
 
+test("a sent draft does not come back when the page closes right after", async () => {
+  const { page } = await browser.open(repo.dir);
+  const drafts = async () => (await (await store()).load()).drafts.map((d) => d.body);
+  // Saving is slow, and removing the draft afterwards never gets there.
+  await page.route("**/drafts", async (r) => {
+    if (!r.request().postDataJSON().body) return r.abort();
+    await new Promise((done) => setTimeout(done, 1_000));
+    await r.continue().catch(() => {});
+  });
+  const send = async (body: string, label: string) => {
+    const saving = page.waitForRequest("**/drafts", SLOW);
+    await editor(page).fill(body);
+    await saving;
+    await files(page).getByRole("button", { name: label, exact: true }).click();
+    await files(page).locator("[data-thread] .body").getByText(body, { exact: true }).waitFor(SLOW);
+    await page.waitForTimeout(1_200); // what was on its way has arrived
+    expect(await drafts()).toEqual([]);
+  };
+  await lineButton(page, 40).click();
+  await send("new one", "Comment");
+  await files(page).getByRole("button", { name: "Reply", exact: true }).click();
+  await send("an answer", "Reply");
+  await files(page).getByRole("button", { name: "Edit", exact: true }).first().click();
+  await send("edited", "Save");
+  await page.reload();
+  await files(page).locator("[data-thread]").waitFor();
+  expect(await editor(page).count()).toBe(0);
+});
+
 test("an llm reply shows up without losing what is being written", async () => {
   const { page } = await browser.open(repo.dir);
   const id = await comment(page, 40, "arreglalo");

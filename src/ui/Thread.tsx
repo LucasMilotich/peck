@@ -61,7 +61,7 @@ export function Thread({ comment: c }: { comment: LocatedComment }) {
     <div className="thread" ref={root} data-thread={c.id}>
       {c.startLine !== null && c.startLine !== c.endLine && <p className="note">{linesLabel(c.startLine, c.endLine!)}</p>}
       {c.messages.map((m) => (
-        <MessageView key={m.id} draftKey={editKey(c.id, m.id)} message={m} isNew={seenAsNew.current.has(m.id)} onEdit={(body) => act("PATCH", `/messages/${m.id}`, { body })} />
+        <MessageView key={m.id} draftKey={editKey(c.id, m.id)} message={m} isNew={seenAsNew.current.has(m.id)} onEdit={(body) => act("PATCH", `/messages/${m.id}`, { body, draft: editKey(c.id, m.id) })} />
       ))}
       {error && <p className="error" role="alert">{error}</p>}
       {reply?.open ? (
@@ -69,7 +69,7 @@ export function Thread({ comment: c }: { comment: LocatedComment }) {
           draftKey={key}
           label="Reply"
           onSubmit={async (body) => {
-            if (await act("POST", "/replies", { body })) drafts.discard(key);
+            if (await act("POST", "/replies", { body, draft: key })) drafts.discard(key);
           }}
         />
       ) : (
@@ -180,6 +180,7 @@ function Composer({ draftKey, label, disabled = false, onSubmit }: ComposerProps
   const submit = async () => {
     if (disabled || sending || !body.trim()) return;
     setSending(true);
+    await drafts.settle(draftKey);
     await onSubmit(body);
     setSending(false);
   };
@@ -225,7 +226,7 @@ export function NewComment({ draftKey, open, anchor, place }: NewCommentProps) {
   const submit = async (body: string) => {
     if (!place) return;
     try {
-      await call("POST", `/wt/${wt}/comments`, { path: anchor.path, side: anchor.side, ...place, body, expectedCode: anchor.code }, { reviewKey: drafts.reviewKey });
+      await call("POST", `/wt/${wt}/comments`, { path: anchor.path, side: anchor.side, ...place, body, draft: draftKey, expectedCode: anchor.code }, { reviewKey: drafts.reviewKey });
       drafts.discard(draftKey);
       await reload();
       onChanged();

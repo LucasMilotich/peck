@@ -94,6 +94,12 @@ export class DraftStore {
     for (const key of [...this.unsaved.keys()]) this.save(key, true);
   };
 
+  /** Waits for what is being saved, so that it does not arrive after the text is sent. */
+  settle(key: string): Promise<unknown> {
+    if (this.timers.has(key)) this.save(key);
+    return this.queue;
+  }
+
   /** Tries again what could not be saved. Called whenever the server answers. */
   retry(): void {
     for (const key of this.failed) this.save(key);

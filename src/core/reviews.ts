@@ -81,9 +81,10 @@ export class ReviewStore {
     await this.update((r) => ({ ...r, base: ref }));
   }
 
-  async addComment(anchor: Anchor, body: string): Promise<Comment> {
+  /** `draft` is the key of the draft it was written in: it goes away in the same step, so it cannot come back. */
+  async addComment(anchor: Anchor, body: string, draft?: string): Promise<Comment> {
     const comment: Comment = { id: newId(), anchor, status: "open", messages: [newMessage("user", body)], readCount: 1 };
-    await this.update((r) => ({ ...r, comments: [...r.comments, comment] }));
+    await this.update((r) => ({ ...r, comments: [...r.comments, comment], drafts: without(r.drafts, draft) }));
     return comment;
   }
 
@@ -96,15 +97,15 @@ export class ReviewStore {
     return added;
   }
 
-  async reply(commentId: string, author: Author, body: string): Promise<Comment> {
+  async reply(commentId: string, author: Author, body: string, draft?: string): Promise<Comment> {
     const message = newMessage(author, body);
     return this.change(commentId, (c) => {
       const messages = [...c.messages, message];
       return { ...c, messages, readCount: author === "user" ? messages.length : c.readCount };
-    });
+    }, draft);
   }
 
-  async editMessage(commentId: string, messageId: string, body: string): Promise<Comment> {
+  async editMessage(commentId: string, messageId: string, body: string, draft?: string): Promise<Comment> {
     const text = checkedBody(body);
     return this.change(commentId, (c) => {
       const message = c.messages.find((m) => m.id === messageId);
@@ -112,7 +113,7 @@ export class ReviewStore {
       if (message.author !== "user") throw new Error("You can only edit your own messages.");
       const edited = { ...message, body: text, editedAt: new Date().toISOString() };
       return { ...c, messages: c.messages.map((m) => (m === message ? edited : m)) };
-    });
+    }, draft);
   }
 
   setStatus(commentId: string, status: Comment["status"]): Promise<Comment> {
@@ -136,7 +137,7 @@ export class ReviewStore {
 
   async saveDraft(draft: Draft): Promise<void> {
     await this.update((r) => {
-      const others = r.drafts.filter((d) => d.key !== draft.key);
+      const others = without(r.drafts, draft.key);
       return { ...r, drafts: draft.body.trim() ? [...others, draft] : others };
     });
   }
@@ -155,16 +156,18 @@ export class ReviewStore {
     return updateJson(this.file, this.empty, fn);
   }
 
-  private async change(commentId: string, fn: (c: Comment) => Comment): Promise<Comment> {
+  private async change(commentId: string, fn: (c: Comment) => Comment, draft?: string): Promise<Comment> {
     let changed: Comment | undefined;
     await this.update((r) => {
       const target = findComment(r, commentId);
       changed = fn(target);
-      return { ...r, comments: r.comments.map((c) => (c === target ? changed! : c)) };
+      return { ...r, comments: r.comments.map((c) => (c === target ? changed! : c)), drafts: without(r.drafts, draft) };
     });
     return changed!;
   }
 }
+
+const without = (drafts: Draft[], key: string | undefined) => drafts.filter((d) => d.key !== key);
 
 function findComment(review: Review, idOrPrefix: string): Comment {
   if (idOrPrefix.length < 4) throw new Error("Use at least 4 characters of the comment id.");

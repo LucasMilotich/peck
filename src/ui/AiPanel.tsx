@@ -109,9 +109,15 @@ export function AiPanel({ state, prefs, side, room, focus, onFocus, onPrefs, onS
     const saved = saving.current.catch(() => {}).then(() => call("PUT", `/reviewers/${id}`, fields));
     saving.current = saved;
     saved.catch(async (e) => {
-      await load(); // back to what is saved
       setError(messageOf(e));
-      if (saving.current === saved) saving.current = Promise.resolve();
+      // Back to what is saved, once nothing is being saved: before that, it would undo the changes made meanwhile.
+      let last;
+      do {
+        last = saving.current;
+        await last.catch(() => {});
+        await load();
+      } while (saving.current !== last);
+      saving.current = Promise.resolve();
     });
   };
 

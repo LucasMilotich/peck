@@ -48,6 +48,10 @@ export function eventReader(tool: "claude" | "codex", cwd: string, onStep: OnSte
 
   function readCodex(event: Fields): void {
     if (event.type === "error" && typeof event.message === "string") reader.error = event.message;
+    if (event.type === "turn.failed") {
+      reader.error = errorText(event.error) ?? reader.error ?? "It did not say why.";
+      reader.answer = null; // what it said before is not the answer
+    }
     const item = (event.item ?? {}) as Fields;
     if (event.type === "item.started" && item.type === "command_execution") onStep(`Running ${withoutShell(String(item.command))}`);
     if (event.type !== "item.completed" || typeof item.text !== "string") return;

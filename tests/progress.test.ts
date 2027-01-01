@@ -51,6 +51,13 @@ test("Codex: why it failed, but not its warnings", () => {
   expect(read("codex", [{ type: "error", message: "bad model" }, { type: "turn.failed", error: { message: "bad model" } }])).toMatchObject({ error: "bad model" });
 });
 
+test("Codex: a turn that failed has no answer, even if it said something before", () => {
+  const said = item({ type: "agent_message", text: "I will look at it." });
+  expect(read("codex", [said, { type: "turn.failed", error: { message: "usage limit" } }])).toMatchObject({ answer: null, error: "usage limit" });
+  expect(read("codex", [said, { type: "error", message: "bad model" }, { type: "turn.failed" }])).toMatchObject({ answer: null, error: "bad model" });
+  expect(read("codex", [said, { type: "turn.failed" }])).toMatchObject({ answer: null, error: "It did not say why." });
+});
+
 test("events in a shape that nobody expected are ignored", () => {
   for (const tool of ["claude", "codex"] as const)
     expect(read(tool, [{ type: "assistant" }, { type: "assistant", message: { content: [null, 3, { type: "tool_use" }] } }, { type: "item.started" }, { type: "item.completed", item: { type: "agent_message" } }, { type: "result" }, { type: "error" }]).answer).toBeNull();

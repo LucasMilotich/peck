@@ -260,6 +260,27 @@ test("sets up a reviewer of OpenCode with its model, agent and skills", async ()
   expect(env.OPENCODE_CONFIG_CONTENT).toContain("Be strict.");
 });
 
+test("when a change is not saved, the panel ends up showing what is, with the changes made meanwhile", async () => {
+  await fakeAgent(dir, "claude", "");
+  await fakeAgent(dir, "codex", "");
+  const { page } = await browser.open(repo.dir);
+  await toggle(page).click();
+  const check = (name: string) => panel(page).getByRole("checkbox", { name });
+  await check("Codex").waitFor(SLOW);
+  let writes = 0;
+  await page.route("**/api/reviewers/*", async (route) => {
+    const first = writes++ === 0;
+    await new Promise((r) => setTimeout(r, first ? 300 : 800)); // the second is still being saved when the first fails
+    await (first ? route.abort() : route.continue());
+  });
+  await check("Claude Code").uncheck();
+  await saved(page, () => check("Codex").check(), "/reviewers/");
+  await panel(page).getByRole("alert").waitFor();
+  await expect.poll(() => check("Claude Code").isChecked(), SLOW).toBe(true);
+  await page.waitForTimeout(300);
+  expect(await check("Codex").isChecked()).toBe(true);
+});
+
 test("the overview can show only what one wrote, and See comments opens it that way", async () => {
   await fakeAgent(dir, "claude", finding("from claude"));
   await fakeAgent(dir, "codex", finding("from codex"));
